@@ -109,6 +109,11 @@ async def lifespan(app: FastAPI):
 
 # ────────────────────── App Creation ──────────────────────
 
+from fastapi import Request, status
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+import traceback
+
 app = FastAPI(
     title="RFID Linen Pro API",
     description="Backend API untuk Sistem Informasi RFID Produsen Linen",
@@ -124,6 +129,40 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ────────────────────── Global Exception Handlers ──────────────────────
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Global handler for unexpected server errors (500) — prevents stack trace leakage."""
+    logger.error(
+        f"Unhandled Exception on {request.method} {request.url.path}: {exc}\n{traceback.format_exc()}"
+    )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Terjadi kesalahan pada server."},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """Custom handler for Pydantic validation errors (422) — formats into consistent detail string."""
+    error_messages = []
+    for err in exc.errors():
+        loc_parts = [str(loc) for loc in err.get("loc", []) if loc != "body"]
+        field_path = " -> ".join(loc_parts)
+        msg = err.get("msg", "input tidak valid")
+        if field_path:
+            error_messages.append(f"Field '{field_path}': {msg}")
+        else:
+            error_messages.append(msg)
+
+    formatted_detail = "; ".join(error_messages) if error_messages else "Format input data tidak valid."
+    logger.warning(f"Validation Error on {request.method} {request.url.path}: {formatted_detail}")
+    return JSONResponse(
+        status_code=422,
+        content={"detail": f"Data tidak valid: {formatted_detail}"},
+    )
 
 
 # ────────────────────── Mount Routers ──────────────────────

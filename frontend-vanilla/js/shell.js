@@ -139,6 +139,14 @@ export function showErrorToast(msg) {
     showToast(msg, 'error');
 }
 
+// Attach UI helpers to window.shell for global access
+window.shell = {
+    showToast,
+    showSuccessToast,
+    showErrorToast,
+    showErrorModal,
+};
+
 /**
  * Show a global error modal dialog.
  * @param {string} title

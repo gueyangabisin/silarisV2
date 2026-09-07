@@ -77,6 +77,11 @@ async def create_rumah_sakit(
 
     try:
         result = await supabase_client.create_rumah_sakit(data)
+    except (httpx.TimeoutException, httpx.ConnectError, httpx.RequestError) as e:
+        raise HTTPException(
+            status_code=503,
+            detail="Cloud database tidak dapat dijangkau.",
+        )
     except httpx.HTTPStatusError as e:
         error_msg = "Gagal menyimpan data ke cloud."
         try:
@@ -145,6 +150,11 @@ async def update_rumah_sakit(
 
     try:
         await supabase_client.update_rumah_sakit(rs_id, update_data)
+    except (httpx.TimeoutException, httpx.ConnectError, httpx.RequestError) as e:
+        raise HTTPException(
+            status_code=503,
+            detail="Cloud database tidak dapat dijangkau.",
+        )
     except httpx.HTTPStatusError as e:
         error_msg = "Gagal memperbarui data di cloud."
         try:
@@ -202,6 +212,11 @@ async def delete_rumah_sakit(rs_id: str, db: Session = Depends(get_db)):
 
     try:
         await supabase_client.delete_rumah_sakit(rs_id)
+    except (httpx.TimeoutException, httpx.ConnectError, httpx.RequestError) as e:
+        raise HTTPException(
+            status_code=503,
+            detail="Cloud database tidak dapat dijangkau.",
+        )
     except httpx.HTTPStatusError as e:
         error_msg = "Gagal menghapus data dari cloud."
         try:

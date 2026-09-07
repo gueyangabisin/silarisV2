@@ -284,11 +284,16 @@ class SerialService:
 
                 # Try to extract complete frames from buffer
                 while True:
-                    frame, remaining = self._extract_frame(buffer)
-                    buffer = bytearray(remaining)
-                    if frame is None:
+                    try:
+                        frame, remaining = self._extract_frame(buffer)
+                        buffer = bytearray(remaining)
+                        if frame is None:
+                            break
+                        await self._process_frame(frame)
+                    except Exception as frame_err:
+                        logger.warning(f"Error processing frame from RFID reader: {frame_err}")
+                        buffer.clear()
                         break
-                    await self._process_frame(frame)
 
                 # Periodic debounce cache cleanup
                 self._cleanup_debounce_cache()
@@ -296,10 +301,15 @@ class SerialService:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                # Port-level error — this IS a real disconnect
+                # Port-level exception (hardware disconnected or port lost)
                 self.serial_connected = False
                 self.is_scanning_active = False
-                logger.error(f"Serial reader error (port-level): {e}")
+                if self._serial_conn and self._serial_conn.is_open:
+                    try:
+                        self._serial_conn.close()
+                    except Exception:
+                        pass
+                logger.error(f"Serial reader port failure / hardware disconnect: {e}")
                 if self._on_error:
                     await self._on_error(f"Koneksi sensor terputus: {e}")
                 break

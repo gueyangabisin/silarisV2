@@ -100,14 +100,20 @@ class SyncService:
                     )
 
                     for record in pending:
-                        await self._try_upload(db, record)
+                        try:
+                            await self._try_upload(db, record)
+                        except Exception as rec_err:
+                            logger.error(
+                                f"Per-record sync error for {getattr(record, 'kode_verifikasi', 'unknown')}: {rec_err}"
+                            )
+
                 finally:
                     db.close()
 
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error(f"Sync loop error: {e}")
+                logger.error(f"Sync loop outer error: {e}")
 
     async def _try_upload(self, db: Session, record: PengirimanTemp) -> bool:
         """Attempt to upload a single PengirimanTemp record to Supabase."""
@@ -141,20 +147,29 @@ class SyncService:
                 record.percobaan_ke += 1
                 if record.percobaan_ke >= settings.SYNC_MAX_RETRY_BEFORE_PERMANENT_FAIL:
                     record.status_upload = "gagal_permanen"
+                    logger.error(
+                        f"AUDIT TRAIL: Pengiriman {record.kode_verifikasi} (RS ID: {record.rs_id}) "
+                        f"marked 'gagal_permanen' after {record.percobaan_ke} failed attempts. Moved to Antrean Bermasalah."
+                    )
+                else:
                     logger.warning(
-                        f"Pengiriman {record.kode_verifikasi} marked gagal_permanen "
-                        f"after {record.percobaan_ke} attempts"
+                        f"Sync upload attempt {record.percobaan_ke}/{settings.SYNC_MAX_RETRY_BEFORE_PERMANENT_FAIL} "
+                        f"failed for pengiriman {record.kode_verifikasi}"
                     )
                 db.commit()
                 return False
 
         except Exception as e:
             logger.error(
-                f"Upload error for {record.kode_verifikasi}: {e}"
+                f"Upload exception for {record.kode_verifikasi}: {e}"
             )
             record.percobaan_ke += 1
             if record.percobaan_ke >= settings.SYNC_MAX_RETRY_BEFORE_PERMANENT_FAIL:
                 record.status_upload = "gagal_permanen"
+                logger.error(
+                    f"AUDIT TRAIL: Pengiriman {record.kode_verifikasi} (RS ID: {record.rs_id}) "
+                    f"marked 'gagal_permanen' after {record.percobaan_ke} failed attempts due to exception. Moved to Antrean Bermasalah."
+                )
             db.commit()
             return False
 

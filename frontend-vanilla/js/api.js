@@ -22,19 +22,31 @@ async function _fetch(path, options = {}) {
     const url = `${API_BASE}${path}`;
     const defaultHeaders = { 'Content-Type': 'application/json' };
 
-    const resp = await fetch(url, {
-        ...options,
-        headers: { ...defaultHeaders, ...options.headers },
-    });
-
-    let body;
     try {
-        body = await resp.json();
-    } catch {
-        body = null;
-    }
+        const resp = await fetch(url, {
+            ...options,
+            headers: { ...defaultHeaders, ...options.headers },
+        });
 
-    return { ok: resp.ok, status: resp.status, data: body };
+        let body;
+        try {
+            body = await resp.json();
+        } catch {
+            body = null;
+        }
+
+        return { ok: resp.ok, status: resp.status, data: body };
+    } catch (networkError) {
+        console.error(`[API Connection Error] ${options.method || 'GET'} ${path}:`, networkError);
+        if (window.shell && typeof window.shell.showErrorToast === 'function') {
+            window.shell.showErrorToast('Tidak dapat terhubung ke server.');
+        }
+        return {
+            ok: false,
+            status: 0,
+            data: { detail: 'Tidak dapat terhubung ke server.' },
+        };
+    }
 }
 
 // ─── Kategori Linen ───────────────────────────────────────

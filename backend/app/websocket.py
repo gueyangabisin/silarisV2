@@ -38,43 +38,65 @@ async def websocket_endpoint(websocket: WebSocket):
         while True:
             raw = await websocket.receive_text()
             try:
-                message = json.loads(raw)
-            except json.JSONDecodeError:
-                logger.warning(f"Invalid JSON from WebSocket client: {raw}")
-                continue
-
-            msg_type = message.get("type")
-
-            if msg_type == "start_inventory":
-                port = message.get("port")
-                # Open port if specified and not already connected
-                if port and not serial_service.serial_connected:
-                    await serial_service.open_port(port)
-
-                success = await serial_service.start_inventory()
-                if success:
-                    # Broadcast to ALL clients (including the sender)
-                    await ws_manager.broadcast_scan_state_changed(
-                        is_scanning_active=True
-                    )
-                else:
+                try:
+                    message = json.loads(raw)
+                except json.JSONDecodeError:
+                    logger.warning(f"Invalid JSON from WebSocket client: {raw}")
                     await ws_manager.send_personal(
                         websocket,
                         {
                             "type": "error",
-                            "message": "Gagal memulai scan. Periksa koneksi sensor.",
+                            "message": "Pesan WebSocket tidak valid (bukan JSON).",
                         },
                     )
+                    continue
 
-            elif msg_type == "stop_inventory":
-                await serial_service.stop_inventory()
-                # Broadcast to ALL clients
-                await ws_manager.broadcast_scan_state_changed(
-                    is_scanning_active=False
+                if not isinstance(message, dict):
+                    logger.warning(f"WebSocket payload is not a dict: {message}")
+                    continue
+
+                msg_type = message.get("type")
+
+                if msg_type == "start_inventory":
+                    port = message.get("port")
+                    # Open port if specified and not already connected
+                    if port and not serial_service.serial_connected:
+                        await serial_service.open_port(port)
+
+                    success = await serial_service.start_inventory()
+                    if success:
+                        # Broadcast to ALL clients (including the sender)
+                        await ws_manager.broadcast_scan_state_changed(
+                            is_scanning_active=True
+                        )
+                    else:
+                        await ws_manager.send_personal(
+                            websocket,
+                            {
+                                "type": "error",
+                                "message": "Gagal memulai scan. Periksa koneksi sensor.",
+                            },
+                        )
+
+                elif msg_type == "stop_inventory":
+                    await serial_service.stop_inventory()
+                    # Broadcast to ALL clients
+                    await ws_manager.broadcast_scan_state_changed(
+                        is_scanning_active=False
+                    )
+
+                else:
+                    logger.debug(f"Unknown WebSocket message type: {msg_type}")
+
+            except Exception as msg_err:
+                logger.error(f"Error handling WebSocket message: {msg_err}")
+                await ws_manager.send_personal(
+                    websocket,
+                    {
+                        "type": "error",
+                        "message": f"Terjadi kesalahan saat memproses pesan: {msg_err}",
+                    },
                 )
-
-            else:
-                logger.debug(f"Unknown WebSocket message type: {msg_type}")
 
     except WebSocketDisconnect:
         pass

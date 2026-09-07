@@ -31,92 +31,112 @@ def _generate_kode_verifikasi() -> str:
     return f"VRF-{random_part}"
 
 
+import asyncio
+
+_active_pengiriman_locks = set()
+_lock_mutex = asyncio.Lock()
+
+
 @router.post("", status_code=201, response_model=PengirimanCreateResponse)
 async def create_pengiriman(
     payload: PengirimanCreate, db: Session = Depends(get_db)
 ):
     """
     Create a new shipment.
-    1. Validate all EPCs have status "tersedia"
-    2. Generate kode_verifikasi
-    3. Save to PengirimanTemp with status_upload "pending"
-    4. Update all linen status to "dikirim"
-    5. Try immediate sync to Supabase
+    1. Check rate-limit lock to prevent duplicate submit
+    2. Validate all EPCs have status "tersedia"
+    3. Generate kode_verifikasi
+    4. Save to PengirimanTemp with status_upload "pending"
+    5. Update all linen status to "dikirim"
+    6. Try immediate sync to Supabase
     """
     if not payload.daftar_epc:
         raise HTTPException(status_code=400, detail="Daftar EPC tidak boleh kosong.")
 
-    # Validate all EPCs exist and are "tersedia"
-    linen_items = (
-        db.query(Linen, KategoriLinen.nama, NamaLinen.nama_linen)
-        .join(KategoriLinen, Linen.kategori_id == KategoriLinen.kategori_id)
-        .join(NamaLinen, Linen.nama_id == NamaLinen.nama_id)
-        .filter(Linen.epc.in_(payload.daftar_epc))
-        .all()
-    )
+    lock_key = f"create_{payload.rs_id}_{tuple(sorted(payload.daftar_epc))}"
+    async with _lock_mutex:
+        if lock_key in _active_pengiriman_locks:
+            raise HTTPException(
+                status_code=429,
+                detail="Permintaan pengiriman ini sedang diproses. Harap tunggu.",
+            )
+        _active_pengiriman_locks.add(lock_key)
 
-    found_epcs = {item[0].epc for item in linen_items}
-    missing = set(payload.daftar_epc) - found_epcs
-    if missing:
-        raise HTTPException(
-            status_code=400,
-            detail=f"EPC tidak ditemukan: {', '.join(missing)}",
+    try:
+        # Validate all EPCs exist and are "tersedia"
+        linen_items = (
+            db.query(Linen, KategoriLinen.nama, NamaLinen.nama_linen)
+            .join(KategoriLinen, Linen.kategori_id == KategoriLinen.kategori_id)
+            .join(NamaLinen, Linen.nama_id == NamaLinen.nama_id)
+            .filter(Linen.epc.in_(payload.daftar_epc))
+            .all()
         )
 
-    not_available = [
-        item[0].epc for item in linen_items if item[0].status != "tersedia"
-    ]
-    if not_available:
-        raise HTTPException(
-            status_code=400,
-            detail=f"EPC berikut tidak berstatus 'tersedia': {', '.join(not_available)}",
-        )
+        found_epcs = {item[0].epc for item in linen_items}
+        missing = set(payload.daftar_epc) - found_epcs
+        if missing:
+            raise HTTPException(
+                status_code=400,
+                detail=f"EPC tidak ditemukan: {', '.join(missing)}",
+            )
 
-    # Build daftar_epc JSON array for storage
-    daftar_epc_json = [
-        {
-            "epc": item[0].epc,
-            "nama_linen": item[2],  # NamaLinen.nama_linen
-            "kategori": item[1],  # KategoriLinen.nama
-        }
-        for item in linen_items
-    ]
+        not_available = [
+            item[0].epc for item in linen_items if item[0].status != "tersedia"
+        ]
+        if not_available:
+            raise HTTPException(
+                status_code=400,
+                detail=f"EPC berikut tidak berstatus 'tersedia': {', '.join(not_available)}",
+            )
 
-    # Generate unique kode_verifikasi
-    kode = _generate_kode_verifikasi()
-    while db.query(PengirimanTemp).filter(
-        PengirimanTemp.kode_verifikasi == kode
-    ).first():
+        # Build daftar_epc JSON array for storage
+        daftar_epc_json = [
+            {
+                "epc": item[0].epc,
+                "nama_linen": item[2],  # NamaLinen.nama_linen
+                "kategori": item[1],  # KategoriLinen.nama
+            }
+            for item in linen_items
+        ]
+
+        # Generate unique kode_verifikasi
         kode = _generate_kode_verifikasi()
+        while db.query(PengirimanTemp).filter(
+            PengirimanTemp.kode_verifikasi == kode
+        ).first():
+            kode = _generate_kode_verifikasi()
 
-    # Create PengirimanTemp record
-    pengiriman = PengirimanTemp(
-        kode_verifikasi=kode,
-        rs_id=payload.rs_id,
-        daftar_epc=json.dumps(daftar_epc_json),
-        status_upload="pending",
-        percobaan_ke=0,
-        timestamp=datetime.now(timezone.utc),
-    )
-    db.add(pengiriman)
+        # Create PengirimanTemp record
+        pengiriman = PengirimanTemp(
+            kode_verifikasi=kode,
+            rs_id=payload.rs_id,
+            daftar_epc=json.dumps(daftar_epc_json),
+            status_upload="pending",
+            percobaan_ke=0,
+            timestamp=datetime.now(timezone.utc),
+        )
+        db.add(pengiriman)
 
-    # Update all linen status to "dikirim"
-    for item in linen_items:
-        item[0].status = "dikirim"
+        # Update all linen status to "dikirim"
+        for item in linen_items:
+            item[0].status = "dikirim"
 
-    db.commit()
-    temp_id = pengiriman.temp_id
-    kode_verifikasi = pengiriman.kode_verifikasi
+        db.commit()
+        temp_id = pengiriman.temp_id
+        kode_verifikasi = pengiriman.kode_verifikasi
 
-    # Try immediate sync to Supabase (deletes record from pengiriman_temp if upload succeeds)
-    uploaded = await sync_service.try_upload_now(db, pengiriman)
-    status_upload = "sukses" if uploaded else pengiriman.status_upload
+        # Try immediate sync to Supabase (deletes record from pengiriman_temp if upload succeeds)
+        uploaded = await sync_service.try_upload_now(db, pengiriman)
+        status_upload = "sukses" if uploaded else pengiriman.status_upload
 
-    return {
-        "temp_id": temp_id,
-        "kode_verifikasi": kode_verifikasi,
-        "status_upload": status_upload,
-    }
+        return {
+            "temp_id": temp_id,
+            "kode_verifikasi": kode_verifikasi,
+            "status_upload": status_upload,
+        }
+    finally:
+        async with _lock_mutex:
+            _active_pengiriman_locks.discard(lock_key)
 
 
 @router.get("/antrean-bermasalah")
@@ -152,26 +172,39 @@ def get_antrean_bermasalah(db: Session = Depends(get_db)):
 @router.post("/{temp_id}/coba-lagi")
 async def retry_pengiriman(temp_id: int, db: Session = Depends(get_db)):
     """Retry uploading a failed pengiriman to Supabase."""
-    record = db.query(PengirimanTemp).filter(
-        PengirimanTemp.temp_id == temp_id
-    ).first()
-    if not record:
-        raise HTTPException(status_code=404, detail="Pengiriman tidak ditemukan.")
+    lock_key = f"retry_{temp_id}"
+    async with _lock_mutex:
+        if lock_key in _active_pengiriman_locks:
+            raise HTTPException(
+                status_code=429,
+                detail="Proses coba-lagi pengiriman ini sedang berjalan. Harap tunggu.",
+            )
+        _active_pengiriman_locks.add(lock_key)
 
-    # Reset retry counter and status
-    record.status_upload = "pending"
-    record.percobaan_ke = 0
-    db.commit()
+    try:
+        record = db.query(PengirimanTemp).filter(
+            PengirimanTemp.temp_id == temp_id
+        ).first()
+        if not record:
+            raise HTTPException(status_code=404, detail="Pengiriman tidak ditemukan.")
 
-    # Try immediate sync
-    uploaded = await sync_service.try_upload_now(db, record)
-    db.refresh(record)
+        # Reset retry counter and status
+        record.status_upload = "pending"
+        record.percobaan_ke = 0
+        db.commit()
 
-    return {
-        "temp_id": record.temp_id,
-        "kode_verifikasi": record.kode_verifikasi,
-        "status_upload": record.status_upload,
-    }
+        # Try immediate sync
+        uploaded = await sync_service.try_upload_now(db, record)
+        db.refresh(record)
+
+        return {
+            "temp_id": record.temp_id,
+            "kode_verifikasi": record.kode_verifikasi,
+            "status_upload": record.status_upload,
+        }
+    finally:
+        async with _lock_mutex:
+            _active_pengiriman_locks.discard(lock_key)
 
 
 @router.post("/{temp_id}/batalkan")
