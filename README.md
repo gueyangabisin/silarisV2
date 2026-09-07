@@ -91,7 +91,6 @@ Environment variables disimpan di `backend/.env`:
 ```ini
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_ANON_KEY=your-anon-key-here
-MOCK_SERIAL=True   # True untuk mode testing tanpa reader RFID fisik
 ALLOWED_DRIVERS=cp210
 SYNC_LOOP_INTERVAL_SECONDS=30
 DATABASE_URL=sqlite:///./local.db

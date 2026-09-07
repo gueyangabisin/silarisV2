@@ -67,12 +67,9 @@ async def lifespan(app: FastAPI):
         on_error=_on_serial_error,
     )
 
-    # Set mock mode or auto-connect to real serial port
-    if settings.MOCK_SERIAL:
-        logger.info("Mock serial mode ENABLED — no real hardware required")
-        serial_service.serial_connected = False
-    else:
-        logger.info("Real serial mode ENABLED — checking for connected RFID readers...")
+    # Check for connected RFID reader hardware on startup (auto-connect if single port found)
+    logger.info("Checking for connected RFID reader hardware...")
+    try:
         from app.routers.ports import list_serial_ports
         matching_ports = list_serial_ports()
         if len(matching_ports) == 1:
@@ -82,7 +79,9 @@ async def lifespan(app: FastAPI):
         elif len(matching_ports) > 1:
             logger.info(f"Found {len(matching_ports)} matching serial ports. Waiting for user selection.")
         else:
-            logger.info("No matching serial ports found on startup.")
+            logger.info("No matching RFID reader serial ports found on startup.")
+    except Exception as port_err:
+        logger.warning(f"Failed to check or auto-connect serial ports on startup: {port_err}")
 
     # Start background sync service (cloud health check + pending upload loop)
     await sync_service.start()

@@ -15,7 +15,6 @@ import asyncio
 import logging
 import struct
 import time
-import random
 from typing import Optional, Set, Callable, Awaitable
 
 logger = logging.getLogger(__name__)
@@ -106,7 +105,6 @@ class SerialService:
         self._current_port: Optional[str] = None
         self._serial_conn = None  # serial.Serial instance
         self._reader_task: Optional[asyncio.Task] = None
-        self._mock_task: Optional[asyncio.Task] = None
         self._debounce_cache: dict = {}  # EPC -> last_seen_timestamp
         self._debounce_seconds: float = 1.5
         self._on_epc_detected: Optional[Callable] = None
@@ -204,32 +202,34 @@ class SerialService:
         if self.is_scanning_active:
             return True
 
+        if not (self._serial_conn and self._serial_conn.is_open and self.serial_connected):
+            self.is_scanning_active = False
+            self.serial_connected = False
+            logger.error("Cannot start inventory: RFID reader serial port is not connected")
+            if self._on_error:
+                await self._on_error("Sensor RFID tidak terhubung. Harap sambungkan sensor dan pilih port serial.")
+            return False
+
         self.is_scanning_active = True
         self._stop_event.clear()
         self._debounce_cache.clear()
 
-        if self._serial_conn and self._serial_conn.is_open:
-            try:
-                # Send Multiple Inventory command
-                self._serial_conn.write(CMD_START_INVENTORY_FRAME)
-                self._serial_conn.flush()
-                logger.info("Sent start inventory command (0x27)")
+        try:
+            # Send Multiple Inventory command
+            self._serial_conn.write(CMD_START_INVENTORY_FRAME)
+            self._serial_conn.flush()
+            logger.info("Sent start inventory command (0x27)")
 
-                # Start reader loop
-                self._reader_task = asyncio.create_task(self._serial_reader_loop())
-                return True
-            except Exception as e:
-                self.is_scanning_active = False
-                self.serial_connected = False
-                logger.error(f"Failed to start inventory: {e}")
-                if self._on_error:
-                    await self._on_error(f"Gagal memulai scan: {e}")
-                return False
-        else:
-            # Mock mode or no port — start mock reader
-            self._mock_task = asyncio.create_task(self._mock_reader_loop())
-            logger.info("Started mock inventory mode")
+            # Start reader loop
+            self._reader_task = asyncio.create_task(self._serial_reader_loop())
             return True
+        except Exception as e:
+            self.is_scanning_active = False
+            self.serial_connected = False
+            logger.error(f"Failed to start inventory: {e}")
+            if self._on_error:
+                await self._on_error(f"Gagal memulai scan: {e}")
+            return False
 
     async def stop_inventory(self) -> bool:
         """Stop RFID scanning."""
@@ -239,7 +239,7 @@ class SerialService:
         self.is_scanning_active = False
         self._stop_event.set()
 
-        # Cancel reader tasks
+        # Cancel reader task
         if self._reader_task and not self._reader_task.done():
             self._reader_task.cancel()
             try:
@@ -247,14 +247,6 @@ class SerialService:
             except asyncio.CancelledError:
                 pass
             self._reader_task = None
-
-        if self._mock_task and not self._mock_task.done():
-            self._mock_task.cancel()
-            try:
-                await self._mock_task
-            except asyncio.CancelledError:
-                pass
-            self._mock_task = None
 
         # Send stop command to reader if connected
         if self._serial_conn and self._serial_conn.is_open:
@@ -401,35 +393,6 @@ class SerialService:
         elif frame_type == TYPE_RESPONSE and cmd == CMD_MULTIPLE_INVENTORY:
             # Multiple inventory command acknowledged
             logger.info("Reader acknowledged start inventory command")
-
-    # ────────────────────── Mock Mode ──────────────────────
-
-    async def _mock_reader_loop(self):
-        """Generate fake EPC detections for development without hardware."""
-        logger.info("Mock serial reader started")
-        mock_epcs = [
-            f"300833B2DDD901400000{i:04X}" for i in range(1, 21)
-        ]
-
-        while self.is_scanning_active and not self._stop_event.is_set():
-            try:
-                await asyncio.sleep(random.uniform(1.5, 3.0))
-                if not self.is_scanning_active:
-                    break
-
-                epc = random.choice(mock_epcs)
-                rssi = format(random.randint(0xB0, 0xE0), "02X")
-
-                if not self._is_debounced(epc):
-                    logger.debug(f"Mock EPC detected: {epc} RSSI: {rssi}")
-                    if self._on_epc_detected:
-                        await self._on_epc_detected(epc, rssi)
-
-                self._cleanup_debounce_cache()
-            except asyncio.CancelledError:
-                break
-
-        logger.info("Mock serial reader stopped")
 
 
 # Global singleton instance
