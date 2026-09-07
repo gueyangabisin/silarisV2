@@ -161,7 +161,7 @@ class SyncService:
     # ────────────────────── Sync Down Rumah Sakit ──────────────────────
 
     async def sync_down_rumah_sakit(self) -> bool:
-        """Fetch rumah_sakit data from Supabase and upsert to local SQLite cache."""
+        """Fetch rumah_sakit data from Supabase and sync to local SQLite cache (clears old dummy data)."""
         try:
             rows = await supabase_client.get_rumah_sakit_full()
             if rows is None:
@@ -170,26 +170,17 @@ class SyncService:
 
             db = SessionLocal()
             try:
+                # Clear old cache to ensure no leftover dummy records exist
+                db.query(RumahSakitLocal).delete()
                 for row in rows:
-                    existing = db.query(RumahSakitLocal).filter(
-                        RumahSakitLocal.rs_id == row["rs_id"]
-                    ).first()
-
-                    if existing:
-                        existing.kode_rs = row.get("kode_rs")
-                        existing.nama_rs = row.get("nama_rs")
-                        existing.alamat = row.get("alamat")
-                        existing.kontak = row.get("kontak")
-                        existing.email = row.get("email")
-                    else:
-                        db.add(RumahSakitLocal(
-                            rs_id=row["rs_id"],
-                            kode_rs=row.get("kode_rs"),
-                            nama_rs=row.get("nama_rs"),
-                            alamat=row.get("alamat"),
-                            kontak=row.get("kontak"),
-                            email=row.get("email"),
-                        ))
+                    db.add(RumahSakitLocal(
+                        rs_id=row["rs_id"],
+                        kode_rs=row.get("kode_rs"),
+                        nama_rs=row.get("nama_rs"),
+                        alamat=row.get("alamat"),
+                        kontak=row.get("kontak"),
+                        email=row.get("email"),
+                    ))
 
                 db.commit()
                 logger.info(f"Synced {len(rows)} rumah_sakit records to local cache")

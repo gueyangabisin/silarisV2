@@ -24,6 +24,18 @@ import { registerPortSelectorComponent } from './components/port-selector.js';
 // ─── Route Definitions ───────────────────────────────────
 
 const routes = {
+    '/':                        { page: dashboardPage,                title: 'Dashboard' },
+    '/pendaftaran':             { page: pendaftaranLinenPage,         title: 'Pendaftaran Linen' },
+    '/cek-info':                { page: cekInfoLinenPage,             title: 'Cek Info Linen' },
+    '/kirim-barang':            { page: pengirimanKirimBarangPage,    title: 'Kirim Barang' },
+    '/antrean-bermasalah':      { page: antreanBermasalahPage,        title: 'Antrean Bermasalah' },
+    '/manajemen-linen':         { page: manajemenLinenPage,           title: 'Manajemen Linen' },
+    '/kategori-linen':          { page: kategoriLinenPage,            title: 'Manajemen Kategori Linen' },
+    '/manajemen-nama':          { page: namaLinenPage,                title: 'Manajemen Nama Linen' },
+    '/rumah-sakit':             { page: rumahSakitPage,               title: 'Rumah Sakit' },
+    '/histori-pengiriman':      { page: historiPengirimanPage,        title: 'Histori Pengiriman' },
+
+    // Aliases for backwards compatibility
     '/v2/':                     { page: dashboardPage,                title: 'Dashboard' },
     '/v2/pendaftaran':          { page: pendaftaranLinenPage,         title: 'Pendaftaran Linen' },
     '/v2/cek-info':             { page: cekInfoLinenPage,             title: 'Cek Info Linen' },
@@ -89,7 +101,7 @@ function init() {
 
 /**
  * Navigate to a new route programmatically.
- * @param {string} path  e.g. '/v2/kategori-linen'
+ * @param {string} path  e.g. '/kategori-linen'
  */
 function navigate(path) {
     if (path === _currentPath()) return;
@@ -107,9 +119,9 @@ function _currentPath() {
  * Render a route: unmount old page → render new → mount.
  */
 function _renderRoute(path, isPush) {
-    // Normalise: strip trailing slash except for root
+    // Normalise: strip trailing slash except for root and /v2/
     let normalised = path;
-    if (normalised !== '/v2/' && normalised.endsWith('/')) {
+    if (normalised !== '/' && normalised !== '/v2/' && normalised.endsWith('/')) {
         normalised = normalised.slice(0, -1);
     }
 
@@ -129,7 +141,7 @@ function _renderRoute(path, isPush) {
                     <span class="material-symbols-outlined text-[48px] text-status-error" style="font-variation-settings: 'FILL' 1;">error</span>
                     <h2 class="font-headline-md font-bold text-on-surface text-xl">Halaman Tidak Ditemukan</h2>
                     <p class="font-body-md text-on-surface-variant">Route <code class="bg-black/10 px-2 py-0.5 rounded">${normalised}</code> tidak terdaftar.</p>
-                    <a data-route href="/v2/" class="bg-primary text-on-primary px-6 py-2.5 rounded-full font-label-lg shadow-md hover:bg-primary/90 transition-all">Kembali ke Dashboard</a>
+                    <a data-route href="/" class="bg-primary text-on-primary px-6 py-2.5 rounded-full font-label-lg shadow-md hover:bg-primary/90 transition-all">Kembali ke Dashboard</a>
                 </div>
             </div>
         `;

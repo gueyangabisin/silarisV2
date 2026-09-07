@@ -101,7 +101,7 @@ export const cekInfoLinenPage = {
                     <span class="font-data-mono font-bold text-status-error bg-status-error/10 px-3.5 py-1.5 rounded-full text-sm" x-text="currentScan.epc"></span>
                 </div>
                 <div class="flex justify-end">
-                    <a data-route href="/v2/pendaftaran" class="bg-primary text-on-primary font-label-md px-5 py-2 rounded-full shadow-sm hover:bg-primary/90 transition-all flex items-center gap-1 text-sm font-semibold">
+                    <a data-route href="/pendaftaran" class="bg-primary text-on-primary font-label-md px-5 py-2 rounded-full shadow-sm hover:bg-primary/90 transition-all flex items-center gap-1 text-sm font-semibold">
                         <span class="material-symbols-outlined text-[18px]">add</span>
                         Daftarkan Tag Ini Sekarang
                     </a>

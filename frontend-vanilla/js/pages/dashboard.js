@@ -104,7 +104,7 @@ export const dashboardPage = {
     <div class="glass-panel rounded-2xl p-6 border border-glass-border flex flex-col gap-4">
         <h2 class="font-headline-md font-bold text-primary text-xl">Akses Cepat</h2>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <a data-route href="/v2/pendaftaran" class="p-4 bg-white/40 hover:bg-white/70 rounded-xl border border-glass-border transition-all flex items-center gap-3">
+            <a data-route href="/pendaftaran" class="p-4 bg-white/40 hover:bg-white/70 rounded-xl border border-glass-border transition-all flex items-center gap-3">
                 <div class="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center">
                     <span class="material-symbols-outlined text-[24px]">add_circle</span>
                 </div>
@@ -114,7 +114,7 @@ export const dashboardPage = {
                 </div>
             </a>
 
-            <a data-route href="/v2/kirim-barang" class="p-4 bg-white/40 hover:bg-white/70 rounded-xl border border-glass-border transition-all flex items-center gap-3">
+            <a data-route href="/kirim-barang" class="p-4 bg-white/40 hover:bg-white/70 rounded-xl border border-glass-border transition-all flex items-center gap-3">
                 <div class="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center">
                     <span class="material-symbols-outlined text-[24px]">local_shipping</span>
                 </div>
@@ -124,7 +124,7 @@ export const dashboardPage = {
                 </div>
             </a>
 
-            <a data-route href="/v2/manajemen-linen" class="p-4 bg-white/40 hover:bg-white/70 rounded-xl border border-glass-border transition-all flex items-center gap-3">
+            <a data-route href="/manajemen-linen" class="p-4 bg-white/40 hover:bg-white/70 rounded-xl border border-glass-border transition-all flex items-center gap-3">
                 <div class="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center">
                     <span class="material-symbols-outlined text-[24px]">inventory</span>
                 </div>
@@ -171,7 +171,7 @@ export function registerDashboardComponent() {
             },
 
             navigateToAntrean() {
-                router.navigate('/v2/antrean-bermasalah');
+                router.navigate('/antrean-bermasalah');
             }
         }));
         window._dashboardRegistered = true;
