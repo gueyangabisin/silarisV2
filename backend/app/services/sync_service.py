@@ -134,7 +134,7 @@ class SyncService:
                 "status": "DIKIRIM",
             }
 
-            success = await supabase_client.upload_pengiriman(upload_data)
+            success = await supabase_client.upload_pengiriman(upload_data, daftar_epc)
 
             if success:
                 db.delete(record)

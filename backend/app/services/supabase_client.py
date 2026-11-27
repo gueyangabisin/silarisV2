@@ -2,13 +2,15 @@
 Supabase REST API client using httpx.
 
 Provides direct access to Supabase PostgREST endpoints with explicit
-timeout control, as specified in 02_backend_foundation_antigravity.md §1.
+timeout control and automatic schema mapping for Silaris multi-hospital cloud.
 """
 
-import httpx
+import hashlib
+import json
 import logging
 from typing import Optional, List, Dict, Any
-from datetime import datetime
+
+import httpx
 
 from app.config import get_settings
 
@@ -22,9 +24,11 @@ class SupabaseClient:
 
     def __init__(self):
         self._base_url = f"{settings.SUPABASE_URL}/rest/v1"
+        # Prefer service role key if configured to bypass RLS for server-side operations
+        auth_key = settings.SUPABASE_SERVICE_ROLE_KEY or settings.SUPABASE_ANON_KEY
         self._headers = {
-            "apikey": settings.SUPABASE_ANON_KEY,
-            "Authorization": f"Bearer {settings.SUPABASE_ANON_KEY}",
+            "apikey": auth_key,
+            "Authorization": f"Bearer {auth_key}",
             "Content-Type": "application/json",
             "Prefer": "return=representation",
         }
@@ -57,7 +61,7 @@ class SupabaseClient:
             client = await self._get_client()
             resp = await client.get(
                 "/rumah_sakit",
-                params={"select": "rs_id", "limit": "1"},
+                params={"select": "id", "limit": "1"},
                 timeout=httpx.Timeout(5.0),
             )
             return resp.status_code in (200, 206)
@@ -68,36 +72,58 @@ class SupabaseClient:
     # ────────────────────── Rumah Sakit ──────────────────────
 
     async def get_rumah_sakit(self) -> Optional[List[Dict[str, Any]]]:
-        """Fetch all rumah_sakit rows from Supabase (excluding password)."""
+        """Fetch all rumah_sakit rows from Supabase."""
         try:
             client = await self._get_client()
             resp = await client.get(
                 "/rumah_sakit",
                 params={
-                    "select": "rs_id,kode_rs,nama_rs,alamat,kontak,email",
+                    "select": "id,kode_rs,nama_rs,alamat,is_active",
                     "order": "nama_rs.asc",
                 },
             )
             resp.raise_for_status()
-            return resp.json()
+            rows = resp.json()
+            return [
+                {
+                    "rs_id": str(r["id"]),
+                    "kode_rs": r.get("kode_rs") or "",
+                    "nama_rs": r.get("nama_rs") or "",
+                    "alamat": r.get("alamat") or "",
+                    "kontak": "",
+                    "email": "",
+                }
+                for r in rows
+            ]
         except Exception as e:
             logger.error(f"Failed to fetch rumah_sakit from Supabase: {e}")
             return None
 
     async def get_rumah_sakit_full(self) -> Optional[List[Dict[str, Any]]]:
-        """Fetch all rumah_sakit rows for local sync (includes all fields except password display)."""
+        """Fetch all rumah_sakit rows for local sync."""
         try:
             client = await self._get_client()
             resp = await client.get(
                 "/rumah_sakit",
                 params={
-                    "select": "rs_id,kode_rs,nama_rs,alamat,kontak,email",
+                    "select": "id,kode_rs,nama_rs,alamat,is_active",
                     "order": "nama_rs.asc",
                 },
                 timeout=self._sync_timeout,
             )
             resp.raise_for_status()
-            return resp.json()
+            rows = resp.json()
+            return [
+                {
+                    "rs_id": str(r["id"]),
+                    "kode_rs": r.get("kode_rs") or "",
+                    "nama_rs": r.get("nama_rs") or "",
+                    "alamat": r.get("alamat") or "",
+                    "kontak": "",
+                    "email": "",
+                }
+                for r in rows
+            ]
         except Exception as e:
             logger.error(f"Failed to sync rumah_sakit from Supabase: {e}")
             return None
@@ -106,10 +132,24 @@ class SupabaseClient:
         """Insert a new rumah_sakit row into Supabase."""
         try:
             client = await self._get_client()
-            resp = await client.post("/rumah_sakit", json=data)
+            payload = {
+                "kode_rs": data.get("kode_rs"),
+                "nama_rs": data.get("nama_rs"),
+                "alamat": data.get("alamat"),
+                "is_active": True,
+            }
+            resp = await client.post("/rumah_sakit", json=payload)
             resp.raise_for_status()
             result = resp.json()
-            return result[0] if isinstance(result, list) else result
+            row = result[0] if isinstance(result, list) else result
+            return {
+                "rs_id": str(row["id"]),
+                "kode_rs": row.get("kode_rs") or "",
+                "nama_rs": row.get("nama_rs") or "",
+                "alamat": row.get("alamat") or "",
+                "kontak": "",
+                "email": "",
+            }
         except httpx.HTTPStatusError as e:
             logger.error(f"Supabase create rumah_sakit error {e.response.status_code}: {e.response.text}")
             raise
@@ -120,17 +160,38 @@ class SupabaseClient:
     async def update_rumah_sakit(
         self, rs_id: str, data: Dict[str, Any]
     ) -> Optional[Dict[str, Any]]:
-        """Update a rumah_sakit row in Supabase by rs_id."""
+        """Update a rumah_sakit row in Supabase by id."""
         try:
             client = await self._get_client()
+            payload = {}
+            if "kode_rs" in data and data["kode_rs"] is not None:
+                payload["kode_rs"] = data["kode_rs"]
+            if "nama_rs" in data and data["nama_rs"] is not None:
+                payload["nama_rs"] = data["nama_rs"]
+            if "alamat" in data and data["alamat"] is not None:
+                payload["alamat"] = data["alamat"]
+
+            if not payload:
+                return None
+
             resp = await client.patch(
                 "/rumah_sakit",
-                params={"rs_id": f"eq.{rs_id}"},
-                json=data,
+                params={"id": f"eq.{rs_id}"},
+                json=payload,
             )
             resp.raise_for_status()
             result = resp.json()
-            return result[0] if isinstance(result, list) and result else None
+            if isinstance(result, list) and result:
+                row = result[0]
+                return {
+                    "rs_id": str(row["id"]),
+                    "kode_rs": row.get("kode_rs") or "",
+                    "nama_rs": row.get("nama_rs") or "",
+                    "alamat": row.get("alamat") or "",
+                    "kontak": "",
+                    "email": "",
+                }
+            return None
         except httpx.HTTPStatusError as e:
             logger.error(f"Supabase update rumah_sakit error {e.response.status_code}: {e.response.text}")
             raise
@@ -144,7 +205,7 @@ class SupabaseClient:
             client = await self._get_client()
             resp = await client.delete(
                 "/rumah_sakit",
-                params={"rs_id": f"eq.{rs_id}"},
+                params={"id": f"eq.{rs_id}"},
             )
             resp.raise_for_status()
             return True
@@ -157,20 +218,49 @@ class SupabaseClient:
 
     # ────────────────────── Pengiriman (Cloud Sync) ──────────────────────
 
-    async def upload_pengiriman(self, data: Dict[str, Any]) -> bool:
+    async def upload_pengiriman(
+        self,
+        data: Dict[str, Any],
+        daftar_epc: Optional[List[Dict[str, Any]]] = None,
+    ) -> bool:
         """
-        Upload a completed pengiriman to Supabase.
-        Two-step: insert header (pengiriman table) then detail if needed.
+        Upload a completed pengiriman to Supabase via ingest_supplier_package RPC.
+        Atomic insert into pengiriman_linen and detail_pengiriman_linen with manifest hash.
         """
         try:
             client = await self._get_client()
+            items = daftar_epc or []
+
+            payload_str = json.dumps(items, sort_keys=True)
+            payload_digest = hashlib.sha256(payload_str.encode("utf-8")).hexdigest()
+
+            device_id = getattr(settings, "CLIENT_SUPPLIER_DEVICE_ID", "SILARIS-SUPPLIER-DEVICE-01") or "SILARIS-SUPPLIER-DEVICE-01"
+            package_code = data.get("kode_verifikasi", "")
+            hospital_code = data.get("kode_rs", "")
+
+            rpc_body = {
+                "p_device_id": device_id,
+                "p_package_code": package_code,
+                "p_hospital_code": hospital_code,
+                "p_idempotency_key": f"{device_id}:{package_code}",
+                "p_payload_digest": payload_digest,
+                "p_catatan": f"Pengiriman {package_code}",
+                "p_items": items,
+            }
+
             resp = await client.post(
-                "/pengiriman",
-                json=data,
+                "/rpc/ingest_supplier_package",
+                json=rpc_body,
                 timeout=self._sync_timeout,
             )
             resp.raise_for_status()
-            return True
+            result = resp.json()
+            if isinstance(result, dict) and result.get("success"):
+                logger.info(f"Supabase ingest success: {result.get('message')}")
+                return True
+            else:
+                logger.warning(f"Supabase ingest returned non-success: {result}")
+                return False
         except Exception as e:
             logger.error(f"Failed to upload pengiriman to Supabase: {e}")
             return False
@@ -186,7 +276,7 @@ class SupabaseClient:
         try:
             client = await self._get_client()
             params: Dict[str, str] = {
-                "select": "*, rumah_sakit!rs_id(nama_rs)",
+                "select": "*,rumah_sakit!hospital_id(nama_rs),detail_pengiriman_linen(*)",
                 "order": "created_at.desc",
                 "offset": str((page - 1) * limit),
                 "limit": str(limit),
@@ -194,7 +284,6 @@ class SupabaseClient:
             if start_date:
                 params["created_at"] = f"gte.{start_date}"
             if end_date:
-                # Combine range filter if both dates present
                 if start_date:
                     params["and"] = f"(created_at.gte.{start_date},created_at.lte.{end_date}T23:59:59)"
                     params.pop("created_at", None)
@@ -204,7 +293,7 @@ class SupabaseClient:
             # Get total count first
             count_headers = {**self._headers, "Prefer": "count=exact"}
             count_resp = await client.get(
-                "/pengiriman",
+                "/pengiriman_linen",
                 params={**params, "limit": "0", "offset": "0"},
                 headers=count_headers,
             )
@@ -216,12 +305,30 @@ class SupabaseClient:
                     total = int(total_str)
 
             # Get data
-            resp = await client.get("/pengiriman", params=params)
+            resp = await client.get("/pengiriman_linen", params=params)
             resp.raise_for_status()
             rows = resp.json()
 
+            mapped_rows = []
+            for r in rows:
+                detail_items = r.get("detail_pengiriman_linen") or []
+                rs_info = r.get("rumah_sakit") or {}
+                mapped_rows.append({
+                    "id": r.get("id"),
+                    "pengiriman_id": str(r.get("id")),
+                    "kode_verifikasi": r.get("verification_code") or r.get("kode_pengiriman") or "",
+                    "rs_id": str(r.get("hospital_id") or ""),
+                    "nama_rs": rs_info.get("nama_rs") or "",
+                    "total_linen": len(detail_items),
+                    "jumlah_linen": len(detail_items),
+                    "status": r.get("status") or "",
+                    "status_upload": "sukses",
+                    "created_at": r.get("created_at"),
+                    "timestamp": r.get("created_at"),
+                })
+
             return {
-                "data": rows,
+                "data": mapped_rows,
                 "total_data": total,
                 "total_page": max(1, (total + limit - 1) // limit),
                 "current_page": page,
@@ -234,16 +341,38 @@ class SupabaseClient:
         """Fetch detail of a single pengiriman from Supabase."""
         try:
             client = await self._get_client()
+            or_conds = [f"verification_code.eq.{pengiriman_id}", f"kode_pengiriman.eq.{pengiriman_id}"]
+            if pengiriman_id.isdigit():
+                or_conds.append(f"id.eq.{pengiriman_id}")
+
             resp = await client.get(
-                "/pengiriman",
+                "/pengiriman_linen",
                 params={
-                    "select": "*, rumah_sakit!rs_id(nama_rs)",
-                    "or": f"(pengiriman_id.eq.{pengiriman_id},kode_verifikasi.eq.{pengiriman_id})",
+                    "select": "*,rumah_sakit!hospital_id(nama_rs),detail_pengiriman_linen(*)",
+                    "or": f"({','.join(or_conds)})",
                 },
             )
             resp.raise_for_status()
             rows = resp.json()
-            return rows[0] if rows else None
+            if not rows:
+                return None
+            row = rows[0]
+            rs_info = row.get("rumah_sakit") or {}
+            detail_items = row.get("detail_pengiriman_linen") or []
+
+            return {
+                "kode_verifikasi": row.get("verification_code") or row.get("kode_pengiriman"),
+                "nama_rs": rs_info.get("nama_rs"),
+                "timestamp": row.get("created_at"),
+                "daftar_epc": [
+                    {
+                        "epc": d.get("epc"),
+                        "nama_linen": d.get("nama_linen"),
+                        "kategori": d.get("kategori"),
+                    }
+                    for d in detail_items
+                ],
+            }
         except Exception as e:
             logger.error(f"Failed to fetch pengiriman detail: {e}")
             return None
@@ -253,10 +382,10 @@ class SupabaseClient:
         try:
             client = await self._get_client()
             resp = await client.get(
-                "/pengiriman",
+                "/pengiriman_linen",
                 params={
                     "select": "id",
-                    "rs_id": f"eq.{rs_id}",
+                    "hospital_id": f"eq.{rs_id}",
                     "limit": "1",
                 },
             )

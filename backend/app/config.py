@@ -4,12 +4,15 @@ Application configuration loaded from environment variables.
 
 from pydantic_settings import BaseSettings
 from functools import lru_cache
+from typing import Optional
 
 
 class Settings(BaseSettings):
     # Supabase Cloud
     SUPABASE_URL: str = "https://your-project.supabase.co"
     SUPABASE_ANON_KEY: str = "your-anon-key-here"
+    SUPABASE_SERVICE_ROLE_KEY: Optional[str] = None
+    CLIENT_SUPPLIER_DEVICE_ID: str = "SILARIS-SUPPLIER-DEVICE-01"
 
     # Serial / RFID
     ALLOWED_DRIVERS: str = "cp210"

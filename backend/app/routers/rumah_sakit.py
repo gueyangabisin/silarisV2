@@ -77,6 +77,8 @@ async def create_rumah_sakit(
 
     try:
         result = await supabase_client.create_rumah_sakit(data)
+        if result and "rs_id" in result:
+            rs_id = result["rs_id"]
     except (httpx.TimeoutException, httpx.ConnectError, httpx.RequestError) as e:
         raise HTTPException(
             status_code=503,
