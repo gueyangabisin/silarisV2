@@ -36,6 +36,15 @@ async def list_rumah_sakit(db: Session = Depends(get_db)):
     if sync_service.cloud_online:
         data = await supabase_client.get_rumah_sakit()
         if data is not None:
+            # Enrich with local cache kontak/email if missing
+            local_cache = {r.rs_id: r for r in db.query(RumahSakitLocal).all()}
+            for item in data:
+                loc = local_cache.get(item["rs_id"])
+                if loc:
+                    if loc.kontak and not item.get("kontak"):
+                        item["kontak"] = loc.kontak
+                    if loc.email and not item.get("email"):
+                        item["email"] = loc.email
             return data
 
     # Fallback: local cache
@@ -73,6 +82,7 @@ async def create_rumah_sakit(
         "kontak": payload.kontak,
         "email": payload.email,
         "password": _hash_password(payload.password),
+        "raw_password": payload.password,
     }
 
     try:
@@ -146,6 +156,7 @@ async def update_rumah_sakit(
         update_data["email"] = payload.email
     if payload.password and payload.password.strip():
         update_data["password"] = _hash_password(payload.password)
+        update_data["raw_password"] = payload.password.strip()
 
     if not update_data:
         raise HTTPException(status_code=400, detail="Tidak ada data yang diubah.")

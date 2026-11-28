@@ -1,8 +1,8 @@
 """
 Supabase REST API client using httpx.
 
-Provides direct access to Supabase PostgREST endpoints with explicit
-timeout control and automatic schema mapping for Silaris multi-hospital cloud.
+Provides direct access to Supabase PostgREST endpoints and Supabase Auth Admin API
+with explicit timeout control and automatic schema mapping for Silaris multi-hospital cloud.
 """
 
 import hashlib
@@ -20,10 +20,11 @@ settings = get_settings()
 
 
 class SupabaseClient:
-    """httpx-based client for Supabase REST API."""
+    """httpx-based client for Supabase REST and Auth API."""
 
     def __init__(self):
         self._base_url = f"{settings.SUPABASE_URL}/rest/v1"
+        self._auth_admin_url = f"{settings.SUPABASE_URL}/auth/v1/admin/users"
         # Prefer service role key if configured to bypass RLS for server-side operations
         auth_key = settings.SUPABASE_SERVICE_ROLE_KEY or settings.SUPABASE_ANON_KEY
         self._headers = {
@@ -69,10 +70,154 @@ class SupabaseClient:
             logger.debug(f"Supabase health check failed: {e}")
             return False
 
+    # ────────────────────── Auth & Membership Helper ──────────────────────
+
+    async def get_hospital_emails_map(self) -> Dict[int, str]:
+        """Fetch mapping of hospital_id -> email from Supabase Auth and memberships."""
+        result: Dict[int, str] = {}
+        try:
+            client = await self._get_client()
+            # 1. Get users from Auth admin API
+            users_resp = await client.get(self._auth_admin_url, params={"per_page": 100})
+            user_email_map: Dict[str, str] = {}
+            if users_resp.status_code == 200:
+                for u in users_resp.json().get("users", []):
+                    uid = u.get("id")
+                    email = u.get("email")
+                    if uid and email:
+                        user_email_map[uid] = email
+
+            # 2. Get memberships
+            mems_resp = await client.get(
+                "/hospital_memberships",
+                params={"select": "hospital_id,user_id,is_active", "is_active": "eq.true"},
+            )
+            if mems_resp.status_code == 200:
+                for m in mems_resp.json():
+                    hid = m.get("hospital_id")
+                    uid = m.get("user_id")
+                    if hid and uid in user_email_map:
+                        result[hid] = user_email_map[uid]
+        except Exception as e:
+            logger.debug(f"Failed to fetch hospital emails map: {e}")
+        return result
+
+    async def create_or_link_hospital_user(
+        self,
+        email: str,
+        password: str,
+        hospital_id: int,
+        role: str = "admin",
+    ) -> Optional[str]:
+        """
+        Create a new user in Supabase Auth (or update existing) and link to hospital_memberships.
+        """
+        email_clean = email.strip().lower()
+        client = await self._get_client()
+        user_id = None
+
+        # 1. Create or Find User in Supabase Auth via Admin API
+        try:
+            create_resp = await client.post(
+                self._auth_admin_url,
+                json={
+                    "email": email_clean,
+                    "password": password,
+                    "email_confirm": True,
+                    "user_metadata": {
+                        "hospital_id": hospital_id,
+                        "role": role,
+                    },
+                },
+            )
+            if create_resp.status_code in (200, 201):
+                user_data = create_resp.json()
+                user_id = user_data.get("id")
+                logger.info(f"Supabase Auth user created successfully: {email_clean} (ID: {user_id})")
+            elif create_resp.status_code in (400, 422):
+                # User might already exist, find user ID from list
+                logger.info(f"User {email_clean} already registered in auth, looking up user ID...")
+                list_resp = await client.get(self._auth_admin_url, params={"per_page": 100})
+                if list_resp.status_code == 200:
+                    for u in list_resp.json().get("users", []):
+                        if (u.get("email") or "").strip().lower() == email_clean:
+                            user_id = u.get("id")
+                            break
+                if user_id:
+                    # Update password for existing user
+                    await client.put(
+                        f"{self._auth_admin_url}/{user_id}",
+                        json={"password": password, "email_confirm": True},
+                    )
+                    logger.info(f"Updated password for existing auth user {email_clean}")
+            else:
+                create_resp.raise_for_status()
+        except Exception as e:
+            logger.error(f"Error handling Supabase Auth user {email_clean}: {e}")
+
+        # 2. Register membership in hospital_memberships via RPC
+        try:
+            rpc_resp = await client.post(
+                "/rpc/register_hospital_admin_membership",
+                json={
+                    "p_email": email_clean,
+                    "p_hospital_id": hospital_id,
+                    "p_role": role,
+                },
+            )
+            if rpc_resp.status_code == 200:
+                logger.info(f"Successfully linked {email_clean} to hospital {hospital_id} via RPC")
+                return user_id
+        except Exception as e:
+            logger.warning(f"RPC register_hospital_admin_membership failed: {e}")
+
+        # 3. Fallback: direct insert to hospital_memberships if RPC failed
+        if user_id:
+            try:
+                mem_payload = {
+                    "user_id": user_id,
+                    "hospital_id": hospital_id,
+                    "role": role,
+                    "is_active": True,
+                }
+                await client.post(
+                    "/hospital_memberships",
+                    json=mem_payload,
+                )
+                logger.info(f"Directly inserted membership for {user_id} -> {hospital_id}")
+            except Exception as e:
+                logger.error(f"Failed direct insert to hospital_memberships: {e}")
+
+        return user_id
+
+    async def update_hospital_user_password(
+        self,
+        email: str,
+        new_password: str,
+    ) -> bool:
+        """Update password for an existing hospital user in Supabase Auth."""
+        email_clean = email.strip().lower()
+        try:
+            client = await self._get_client()
+            list_resp = await client.get(self._auth_admin_url, params={"per_page": 100})
+            if list_resp.status_code == 200:
+                for u in list_resp.json().get("users", []):
+                    if (u.get("email") or "").strip().lower() == email_clean:
+                        user_id = u.get("id")
+                        await client.put(
+                            f"{self._auth_admin_url}/{user_id}",
+                            json={"password": new_password, "email_confirm": True},
+                        )
+                        logger.info(f"Updated password for {email_clean}")
+                        return True
+        except Exception as e:
+            logger.error(f"Failed to update password for {email_clean}: {e}")
+        return False
+
     # ────────────────────── Rumah Sakit ──────────────────────
 
     async def get_rumah_sakit(self) -> Optional[List[Dict[str, Any]]]:
-        """Fetch all rumah_sakit rows from Supabase."""
+        """Fetch all rumah_sakit rows from Supabase, enriched with email from Auth memberships."""
         try:
             client = await self._get_client()
             resp = await client.get(
@@ -84,6 +229,10 @@ class SupabaseClient:
             )
             resp.raise_for_status()
             rows = resp.json()
+
+            # Enrich with email mapping
+            email_map = await self.get_hospital_emails_map()
+
             return [
                 {
                     "rs_id": str(r["id"]),
@@ -91,7 +240,7 @@ class SupabaseClient:
                     "nama_rs": r.get("nama_rs") or "",
                     "alamat": r.get("alamat") or "",
                     "kontak": "",
-                    "email": "",
+                    "email": email_map.get(r["id"]) or "",
                 }
                 for r in rows
             ]
@@ -113,6 +262,10 @@ class SupabaseClient:
             )
             resp.raise_for_status()
             rows = resp.json()
+
+            # Enrich with email mapping
+            email_map = await self.get_hospital_emails_map()
+
             return [
                 {
                     "rs_id": str(r["id"]),
@@ -120,7 +273,7 @@ class SupabaseClient:
                     "nama_rs": r.get("nama_rs") or "",
                     "alamat": r.get("alamat") or "",
                     "kontak": "",
-                    "email": "",
+                    "email": email_map.get(r["id"]) or "",
                 }
                 for r in rows
             ]
@@ -129,7 +282,10 @@ class SupabaseClient:
             return None
 
     async def create_rumah_sakit(self, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Insert a new rumah_sakit row into Supabase."""
+        """
+        Insert a new rumah_sakit row into Supabase.
+        Automatically provisions user in Supabase Auth & hospital_memberships if email provided.
+        """
         try:
             client = await self._get_client()
             payload = {
@@ -142,13 +298,28 @@ class SupabaseClient:
             resp.raise_for_status()
             result = resp.json()
             row = result[0] if isinstance(result, list) else result
+            hospital_id = int(row["id"])
+
+            email = (data.get("email") or "").strip()
+            password = data.get("raw_password") or data.get("password")
+            if email and password:
+                try:
+                    await self.create_or_link_hospital_user(
+                        email=email,
+                        password=password,
+                        hospital_id=hospital_id,
+                        role="admin",
+                    )
+                except Exception as auth_err:
+                    logger.error(f"Failed to auto-create auth user for hospital {hospital_id}: {auth_err}")
+
             return {
                 "rs_id": str(row["id"]),
                 "kode_rs": row.get("kode_rs") or "",
                 "nama_rs": row.get("nama_rs") or "",
                 "alamat": row.get("alamat") or "",
-                "kontak": "",
-                "email": "",
+                "kontak": data.get("kontak") or "",
+                "email": email,
             }
         except httpx.HTTPStatusError as e:
             logger.error(f"Supabase create rumah_sakit error {e.response.status_code}: {e.response.text}")
@@ -160,7 +331,7 @@ class SupabaseClient:
     async def update_rumah_sakit(
         self, rs_id: str, data: Dict[str, Any]
     ) -> Optional[Dict[str, Any]]:
-        """Update a rumah_sakit row in Supabase by id."""
+        """Update a rumah_sakit row in Supabase by id, and update user password if provided."""
         try:
             client = await self._get_client()
             payload = {}
@@ -171,27 +342,34 @@ class SupabaseClient:
             if "alamat" in data and data["alamat"] is not None:
                 payload["alamat"] = data["alamat"]
 
-            if not payload:
-                return None
+            if payload:
+                resp = await client.patch(
+                    "/rumah_sakit",
+                    params={"id": f"eq.{rs_id}"},
+                    json=payload,
+                )
+                resp.raise_for_status()
 
-            resp = await client.patch(
-                "/rumah_sakit",
-                params={"id": f"eq.{rs_id}"},
-                json=payload,
-            )
-            resp.raise_for_status()
-            result = resp.json()
-            if isinstance(result, list) and result:
-                row = result[0]
-                return {
-                    "rs_id": str(row["id"]),
-                    "kode_rs": row.get("kode_rs") or "",
-                    "nama_rs": row.get("nama_rs") or "",
-                    "alamat": row.get("alamat") or "",
-                    "kontak": "",
-                    "email": "",
-                }
-            return None
+            # Handle password change in Supabase Auth
+            raw_password = data.get("raw_password")
+            email = (data.get("email") or "").strip()
+            if raw_password:
+                if not email:
+                    # Lookup email for this hospital
+                    email_map = await self.get_hospital_emails_map()
+                    if rs_id.isdigit():
+                        email = email_map.get(int(rs_id), "")
+                if email:
+                    await self.update_hospital_user_password(email, raw_password)
+
+            return {
+                "rs_id": str(rs_id),
+                "kode_rs": data.get("kode_rs") or "",
+                "nama_rs": data.get("nama_rs") or "",
+                "alamat": data.get("alamat") or "",
+                "kontak": data.get("kontak") or "",
+                "email": email,
+            }
         except httpx.HTTPStatusError as e:
             logger.error(f"Supabase update rumah_sakit error {e.response.status_code}: {e.response.text}")
             raise
