@@ -195,12 +195,18 @@ async def retry_pengiriman(temp_id: int, db: Session = Depends(get_db)):
 
         # Try immediate sync
         uploaded = await sync_service.try_upload_now(db, record)
-        db.refresh(record)
+        if not uploaded:
+            db.refresh(record)
+            return {
+                "temp_id": record.temp_id,
+                "kode_verifikasi": record.kode_verifikasi,
+                "status_upload": record.status_upload,
+            }
 
         return {
-            "temp_id": record.temp_id,
-            "kode_verifikasi": record.kode_verifikasi,
-            "status_upload": record.status_upload,
+            "temp_id": temp_id,
+            "kode_verifikasi": getattr(record, "kode_verifikasi", ""),
+            "status_upload": "sukses",
         }
     finally:
         async with _lock_mutex:

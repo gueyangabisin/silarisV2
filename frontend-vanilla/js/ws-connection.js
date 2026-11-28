@@ -6,7 +6,9 @@
  * opening or closing the underlying connection.
  */
 
-const WS_BASE = `ws://${location.hostname}:8000/ws`;
+const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+const wsHost = location.host || `${location.hostname || 'localhost'}:8000`;
+const WS_BASE = `${wsProtocol}//${wsHost}/ws`;
 
 /** @type {WebSocket|null} */
 let ws = null;

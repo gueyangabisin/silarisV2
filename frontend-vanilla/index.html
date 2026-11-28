@@ -76,74 +76,116 @@
     <div class="fixed inset-0 z-[-1] bg-black/20"></div>
 
     <!-- ═══════════════════ PERSISTENT NAV BAR ═══════════════════ -->
-    <nav class="fixed top-0 left-0 right-0 z-50 flex justify-between items-center max-w-7xl mx-auto px-6 h-[64px] bg-glass-bg backdrop-blur-[24px] rounded-full mt-4 border border-glass-border shadow-[0_4px_12px_rgba(0,0,0,0.1)] text-primary">
+    <nav class="fixed top-3 left-3 right-3 lg:left-6 lg:right-6 max-w-7xl mx-auto z-50 flex items-center justify-between px-4 sm:px-6 h-[60px] bg-white/75 backdrop-blur-2xl rounded-full border border-white/50 shadow-[0_8px_25px_rgba(0,0,0,0.08)] text-primary transition-all">
         <!-- Logo -->
-        <div class="flex items-center gap-2">
-            <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white">
-                <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">local_laundry_service</span>
+        <a data-route data-logo href="/" class="flex items-center gap-2.5 shrink-0 select-none group cursor-pointer">
+            <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white shadow-sm group-hover:scale-105 transition-transform shrink-0">
+                <span class="material-symbols-outlined text-[19px]" style="font-variation-settings: 'FILL' 1;">local_laundry_service</span>
             </div>
-            <span class="font-headline-md text-headline-md font-bold">RFID Linen Pro</span>
-        </div>
+            <span class="font-headline-md font-bold text-[15px] sm:text-base text-primary whitespace-nowrap tracking-tight">RFID Linen Pro</span>
+        </a>
 
         <!-- Navigation Links -->
-        <div class="hidden md:flex gap-1 font-label-lg text-label-lg">
-            <a data-route class="text-on-surface-variant hover:text-primary transition-colors px-4 py-1.5 hover:bg-glass-border rounded-full" href="/">Dashboard</a>
-            <a data-route class="text-on-surface-variant hover:text-primary transition-colors px-4 py-1.5 hover:bg-glass-border rounded-full" href="/pendaftaran">Pendaftaran Linen</a>
-            <a data-route class="text-on-surface-variant hover:text-primary transition-colors px-4 py-1.5 hover:bg-glass-border rounded-full" href="/cek-info">Cek Info Linen</a>
+        <div class="hidden md:flex items-center gap-1 lg:gap-1.5 font-medium text-[13px] lg:text-[14px]">
+            <a data-route class="text-on-surface-variant hover:text-primary transition-all px-3 py-1.5 hover:bg-glass-border rounded-full whitespace-nowrap shrink-0" href="/">Dashboard</a>
+            <a data-route class="text-on-surface-variant hover:text-primary transition-all px-3 py-1.5 hover:bg-glass-border rounded-full whitespace-nowrap shrink-0" href="/pendaftaran">Pendaftaran<span class="hidden xl:inline">&nbsp;Linen</span></a>
+            <a data-route class="text-on-surface-variant hover:text-primary transition-all px-3 py-1.5 hover:bg-glass-border rounded-full whitespace-nowrap shrink-0" href="/cek-info">Cek Info<span class="hidden xl:inline">&nbsp;Linen</span></a>
 
             <!-- Dropdown: Pengiriman -->
-            <div class="relative group" data-dropdown>
-                <a data-dropdown-trigger class="text-on-surface-variant hover:text-primary transition-colors px-4 py-1.5 flex items-center gap-1 hover:bg-glass-border rounded-full cursor-pointer">
-                    Pengiriman <span class="material-symbols-outlined text-[16px]">expand_more</span>
+            <div class="relative" data-dropdown x-data="{ open: false, timer: null }"
+                 @mouseenter="clearTimeout(timer); open = true"
+                 @mouseleave="timer = setTimeout(() => open = false, 250)"
+                 @click.outside="open = false">
+                <a data-dropdown-trigger @click.prevent="open = !open"
+                   class="text-on-surface-variant hover:text-primary transition-all px-3 py-1.5 flex items-center gap-1 hover:bg-glass-border rounded-full cursor-pointer whitespace-nowrap shrink-0 select-none">
+                    Pengiriman <span class="material-symbols-outlined text-[16px] transition-transform duration-200" :class="open ? 'rotate-180' : ''">expand_more</span>
                 </a>
-                <div class="absolute top-full left-0 mt-2 w-48 bg-surface/90 backdrop-blur-xl border border-glass-border rounded-xl shadow-2xl py-2 opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto transition-all z-[100]">
-                    <a data-route class="block px-4 py-2 text-label-md hover:bg-primary/10 text-on-surface-variant" href="/kirim-barang">Kirim Barang</a>
-                    <a data-route class="block px-4 py-2 text-label-md hover:bg-primary/10 text-on-surface-variant" href="/antrean-bermasalah">Antrean Bermasalah</a>
+                <div x-show="open"
+                     x-transition:enter="transition ease-out duration-150"
+                     x-transition:enter-start="opacity-0 translate-y-1"
+                     x-transition:enter-end="opacity-100 translate-y-0"
+                     x-transition:leave="transition ease-in duration-100"
+                     x-transition:leave-start="opacity-100 translate-y-0"
+                     x-transition:leave-end="opacity-0 translate-y-1"
+                     class="absolute top-full left-1/2 -translate-x-1/2 pt-2 z-[100]"
+                     style="display: none;">
+                    <div class="w-48 bg-white/95 backdrop-blur-2xl border border-glass-border rounded-2xl shadow-xl py-1.5 overflow-hidden">
+                        <a data-route @click="open = false" class="block px-4 py-2 text-sm text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors whitespace-nowrap" href="/kirim-barang">Kirim Barang</a>
+                        <a data-route @click="open = false" class="block px-4 py-2 text-sm text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors whitespace-nowrap" href="/antrean-bermasalah">Antrean Bermasalah</a>
+                    </div>
                 </div>
             </div>
 
             <!-- Dropdown: Manajemen Data -->
-            <div class="relative group" data-dropdown>
-                <a data-dropdown-trigger class="text-on-surface-variant hover:text-primary transition-colors px-4 py-1.5 flex items-center gap-1 hover:bg-glass-border rounded-full cursor-pointer">
-                    Manajemen Data <span class="material-symbols-outlined text-[16px]">expand_more</span>
+            <div class="relative" data-dropdown x-data="{ open: false, timer: null }"
+                 @mouseenter="clearTimeout(timer); open = true"
+                 @mouseleave="timer = setTimeout(() => open = false, 250)"
+                 @click.outside="open = false">
+                <a data-dropdown-trigger @click.prevent="open = !open"
+                   class="text-on-surface-variant hover:text-primary transition-all px-3 py-1.5 flex items-center gap-1 hover:bg-glass-border rounded-full cursor-pointer whitespace-nowrap shrink-0 select-none">
+                    Manajemen Data <span class="material-symbols-outlined text-[16px] transition-transform duration-200" :class="open ? 'rotate-180' : ''">expand_more</span>
                 </a>
-                <div class="absolute top-full left-0 mt-2 w-48 bg-surface/90 backdrop-blur-xl border border-glass-border rounded-xl shadow-2xl py-2 opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto transition-all z-[100]">
-                    <a data-route class="block px-4 py-2 text-label-md hover:bg-primary/10 text-on-surface-variant" href="/manajemen-linen">Linen</a>
-                    <a data-route class="block px-4 py-2 text-label-md hover:bg-primary/10 text-on-surface-variant" href="/kategori-linen">Kategori Linen</a>
-                    <a data-route class="block px-4 py-2 text-label-md hover:bg-primary/10 text-on-surface-variant" href="/manajemen-nama">Nama Linen</a>
+                <div x-show="open"
+                     x-transition:enter="transition ease-out duration-150"
+                     x-transition:enter-start="opacity-0 translate-y-1"
+                     x-transition:enter-end="opacity-100 translate-y-0"
+                     x-transition:leave="transition ease-in duration-100"
+                     x-transition:leave-start="opacity-100 translate-y-0"
+                     x-transition:leave-end="opacity-0 translate-y-1"
+                     class="absolute top-full left-1/2 -translate-x-1/2 pt-2 z-[100]"
+                     style="display: none;">
+                    <div class="w-48 bg-white/95 backdrop-blur-2xl border border-glass-border rounded-2xl shadow-xl py-1.5 overflow-hidden">
+                        <a data-route @click="open = false" class="block px-4 py-2 text-sm text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors whitespace-nowrap" href="/manajemen-linen">Linen</a>
+                        <a data-route @click="open = false" class="block px-4 py-2 text-sm text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors whitespace-nowrap" href="/kategori-linen">Kategori Linen</a>
+                        <a data-route @click="open = false" class="block px-4 py-2 text-sm text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors whitespace-nowrap" href="/manajemen-nama">Nama Linen</a>
+                    </div>
                 </div>
             </div>
 
             <!-- Dropdown: Admin Cloud -->
-            <div class="relative group" data-dropdown>
-                <a data-dropdown-trigger class="text-on-surface-variant hover:text-primary transition-colors px-4 py-1.5 flex items-center gap-1 hover:bg-glass-border rounded-full cursor-pointer">
-                    Admin Cloud <span class="material-symbols-outlined text-[16px]">expand_more</span>
+            <div class="relative" data-dropdown x-data="{ open: false, timer: null }"
+                 @mouseenter="clearTimeout(timer); open = true"
+                 @mouseleave="timer = setTimeout(() => open = false, 250)"
+                 @click.outside="open = false">
+                <a data-dropdown-trigger @click.prevent="open = !open"
+                   class="text-on-surface-variant hover:text-primary transition-all px-3 py-1.5 flex items-center gap-1 hover:bg-glass-border rounded-full cursor-pointer whitespace-nowrap shrink-0 select-none">
+                    Admin Cloud <span class="material-symbols-outlined text-[16px] transition-transform duration-200" :class="open ? 'rotate-180' : ''">expand_more</span>
                 </a>
-                <div class="absolute top-full left-0 mt-2 w-52 bg-surface/90 backdrop-blur-xl border border-glass-border rounded-xl shadow-2xl py-2 opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto transition-all z-[100]">
-                    <a data-route class="block px-4 py-2 text-label-md hover:bg-primary/10 text-on-surface-variant" href="/rumah-sakit">Rumah Sakit</a>
-                    <a data-route class="block px-4 py-2 text-label-md hover:bg-primary/10 text-on-surface-variant" href="/histori-pengiriman">Histori Pengiriman</a>
+                <div x-show="open"
+                     x-transition:enter="transition ease-out duration-150"
+                     x-transition:enter-start="opacity-0 translate-y-1"
+                     x-transition:enter-end="opacity-100 translate-y-0"
+                     x-transition:leave="transition ease-in duration-100"
+                     x-transition:leave-start="opacity-100 translate-y-0"
+                     x-transition:leave-end="opacity-0 translate-y-1"
+                     class="absolute top-full left-1/2 -translate-x-1/2 pt-2 z-[100]"
+                     style="display: none;">
+                    <div class="w-52 bg-white/95 backdrop-blur-2xl border border-glass-border rounded-2xl shadow-xl py-1.5 overflow-hidden">
+                        <a data-route @click="open = false" class="block px-4 py-2 text-sm text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors whitespace-nowrap" href="/rumah-sakit">Rumah Sakit</a>
+                        <a data-route @click="open = false" class="block px-4 py-2 text-sm text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors whitespace-nowrap" href="/histori-pengiriman">Histori Pengiriman</a>
+                    </div>
                 </div>
             </div>
         </div>
 
         <!-- Status Badges (Alpine.js reactive) -->
-        <div class="flex items-center gap-4" x-data>
+        <div class="flex items-center gap-2 lg:gap-3 shrink-0" x-data>
             <!-- Reader Badge -->
-            <div class="flex items-center gap-2 bg-white/50 px-3 py-1 rounded-full border border-white/20">
-                <span class="w-2 h-2 rounded-full bg-status-error"
+            <div class="flex items-center gap-2 bg-white/60 hover:bg-white/80 transition-colors px-3 py-1.5 rounded-full border border-white/40 shadow-sm shrink-0 whitespace-nowrap select-none">
+                <span class="w-2 h-2 rounded-full shrink-0"
                       :class="$store.connection?.isScanningActive
                           ? 'bg-status-warning animate-ping'
                           : ($store.connection?.serialConnected ? 'bg-status-success' : 'bg-status-error')"></span>
-                <span class="text-xs font-bold text-on-surface"
+                <span class="text-xs font-semibold text-on-surface whitespace-nowrap tracking-tight"
                       x-text="$store.connection?.isScanningActive
                           ? 'Scanning...'
                           : ($store.connection?.serialConnected ? 'Reader ON' : 'Reader OFF')">Reader OFF</span>
             </div>
             <!-- Cloud DB Badge -->
-            <div class="flex items-center gap-2 bg-white/50 px-3 py-1 rounded-full border border-white/20">
-                <span class="w-2 h-2 rounded-full bg-status-error"
+            <div class="flex items-center gap-2 bg-white/60 hover:bg-white/80 transition-colors px-3 py-1.5 rounded-full border border-white/40 shadow-sm shrink-0 whitespace-nowrap select-none">
+                <span class="w-2 h-2 rounded-full shrink-0"
                       :class="$store.connection?.cloudOnline ? 'bg-status-success' : 'bg-status-error'"></span>
-                <span class="text-xs font-bold text-on-surface"
+                <span class="text-xs font-semibold text-on-surface whitespace-nowrap tracking-tight"
                       x-text="$store.connection?.cloudOnline ? 'Cloud DB ON' : 'Cloud DB OFF'">Cloud DB OFF</span>
             </div>
         </div>

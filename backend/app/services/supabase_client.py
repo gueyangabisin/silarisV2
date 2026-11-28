@@ -300,6 +300,7 @@ class SupabaseClient:
             row = result[0] if isinstance(result, list) else result
             hospital_id = int(row["id"])
 
+            # 1. Auto-create user in Supabase Auth & link in hospital_memberships
             email = (data.get("email") or "").strip()
             password = data.get("raw_password") or data.get("password")
             if email and password:
@@ -312,6 +313,30 @@ class SupabaseClient:
                     )
                 except Exception as auth_err:
                     logger.error(f"Failed to auto-create auth user for hospital {hospital_id}: {auth_err}")
+
+            # 2. Auto-create active contract in supplier_hospital_contracts so shipments can be ingested
+            try:
+                from datetime import datetime, timezone, timedelta
+                import uuid
+                contract_payload = {
+                    "contract_id": str(uuid.uuid4()),
+                    "contract_number": f"KTR-2026-LPN-{hospital_id}",
+                    "supplier_id": "a0000000-0000-0000-0000-000000000001",
+                    "hospital_id": hospital_id,
+                    "valid_from": datetime.now(timezone.utc).isoformat(),
+                    "valid_until": (datetime.now(timezone.utc) + timedelta(days=365 * 5)).isoformat(),
+                    "is_active": True,
+                }
+                contract_resp = await client.post(
+                    "/supplier_hospital_contracts",
+                    json=contract_payload,
+                )
+                if contract_resp.is_success:
+                    logger.info(f"Auto-created active contract for new RS ID {hospital_id}")
+                else:
+                    logger.warning(f"Could not auto-create contract for RS {hospital_id}: {contract_resp.text}")
+            except Exception as ce:
+                logger.warning(f"Failed to auto-create contract for RS {hospital_id}: {ce}")
 
             return {
                 "rs_id": str(row["id"]),

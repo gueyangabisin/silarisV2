@@ -217,8 +217,8 @@ function _updateActiveNav(activePath) {
         }
     });
 
-    // Single top-level nav links (not in dropdown)
-    document.querySelectorAll('nav a[data-route]:not([data-dropdown] a)').forEach(link => {
+    // Single top-level nav links (not in dropdown, not logo)
+    document.querySelectorAll('nav a[data-route]:not([data-dropdown] a):not([data-logo])').forEach(link => {
         const href = link.getAttribute('href');
         const isActive = href === activePath;
 

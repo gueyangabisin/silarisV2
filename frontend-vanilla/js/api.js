@@ -6,7 +6,9 @@
  * kategori/nama-linen, wrapped {data,...} for linen/pengiriman.
  */
 
-const API_BASE = `http://${location.hostname}:8000`;
+const API_BASE = (window.location.origin && window.location.origin !== 'null')
+    ? window.location.origin
+    : `http://${location.hostname || 'localhost'}:8000`;
 
 // ─── Generic Fetch Helper ─────────────────────────────────
 

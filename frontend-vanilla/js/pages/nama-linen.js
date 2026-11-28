@@ -73,14 +73,14 @@ export const namaLinenPage = {
                     </template>
 
                     <!-- Data Rows -->
-                    <template x-for="item in items" :key="item.nama_linen_id">
+                    <template x-for="item in items" :key="item.nama_id || item.nama_linen_id">
                         <tr class="border-b border-glass-border/50 hover:bg-white/20 transition-colors">
-                            <td class="py-3.5 px-6 font-data-mono font-bold text-primary" x-text="'#' + item.nama_linen_id"></td>
+                            <td class="py-3.5 px-6 font-data-mono font-bold text-primary" x-text="'#' + (item.nama_id || item.nama_linen_id)"></td>
                             <td class="py-3.5 px-6 font-body-md font-medium">
                                 <span class="inline-block px-3 py-1 bg-primary/10 text-primary font-bold rounded-full text-label-sm"
-                                      x-text="item.nama_kategori || item.kategori?.nama || ('Kategori #' + item.kategori_id)"></span>
+                                      x-text="item.nama_kategori || item.kategori?.nama || getKategoriNama(item.kategori_id)"></span>
                             </td>
-                            <td class="py-3.5 px-6 font-body-md font-semibold" x-text="item.nama"></td>
+                            <td class="py-3.5 px-6 font-body-md font-semibold" x-text="item.nama_linen || item.nama"></td>
                             <td class="py-3.5 px-6 font-body-md text-on-surface-variant" x-text="item.keterangan || '-'"></td>
                             <td class="py-3.5 px-6 text-center font-data-mono font-semibold" x-text="(item.jumlah_linen || 0) + ' Unit'"></td>
                             <td class="py-3.5 px-6 text-right">
@@ -129,7 +129,7 @@ export const namaLinenPage = {
                 </div>
                 <div class="flex flex-col gap-1">
                     <label class="font-label-md text-on-surface">Nama Linen <span class="text-status-error">*</span></label>
-                    <input x-model="form.nama" type="text" required placeholder="misal: Sprei Super King, Handuk Wajah"
+                    <input x-model="form.nama_linen" type="text" required placeholder="misal: Sprei Super King, Handuk Wajah"
                            class="bg-white/60 border border-glass-border rounded-xl px-4 py-2 text-body-md focus:outline-none focus:ring-2 focus:ring-primary/50" />
                 </div>
                 <div class="flex flex-col gap-1">
@@ -171,7 +171,7 @@ export const namaLinenPage = {
             </div>
             <p class="font-body-md text-on-surface-variant">
                 Apakah Anda yakin ingin menghapus nama linen
-                <strong class="text-on-surface" x-text="deleteTarget?.nama"></strong>?
+                <strong class="text-on-surface" x-text="deleteTarget?.nama_linen || deleteTarget?.nama"></strong>?
                 Tindakan ini tidak dapat dibatalkan.
             </p>
             <div class="flex justify-end gap-3 mt-2">
@@ -225,10 +225,15 @@ export function registerNamaLinenComponent() {
             showDeleteConfirm: false,
             editMode: false,
             submitting: false,
-            form: { kategori_id: '', nama: '', keterangan: '' },
+            form: { kategori_id: '', nama_linen: '', nama: '', keterangan: '' },
             editId: null,
             deleteTarget: null,
             errorModal: { show: false, title: '', message: '' },
+
+            getKategoriNama(kategoriId) {
+                const k = this.kategoriList.find(c => c.kategori_id === kategoriId);
+                return k ? k.nama : ('Kategori #' + kategoriId);
+            },
 
             async initPage() {
                 this.loading = true;
@@ -270,6 +275,7 @@ export function registerNamaLinenComponent() {
                 this.editId = null;
                 this.form = {
                     kategori_id: this.filterKategoriId ? parseInt(this.filterKategoriId, 10) : '',
+                    nama_linen: '',
                     nama: '',
                     keterangan: '',
                 };
@@ -278,10 +284,12 @@ export function registerNamaLinenComponent() {
 
             openEditModal(item) {
                 this.editMode = true;
-                this.editId = item.nama_linen_id;
+                this.editId = item.nama_id || item.nama_linen_id;
+                const namaVal = item.nama_linen || item.nama || '';
                 this.form = {
                     kategori_id: item.kategori_id,
-                    nama: item.nama,
+                    nama_linen: namaVal,
+                    nama: namaVal,
                     keterangan: item.keterangan || '',
                 };
                 this.showModal = true;
@@ -293,10 +301,12 @@ export function registerNamaLinenComponent() {
 
             async handleSubmit() {
                 this.submitting = true;
+                const namaVal = (this.form.nama_linen || this.form.nama || '').trim();
                 const payload = {
                     kategori_id: parseInt(this.form.kategori_id, 10),
-                    nama: this.form.nama.trim(),
-                    keterangan: this.form.keterangan.trim() || null,
+                    nama_linen: namaVal,
+                    nama: namaVal,
+                    keterangan: (this.form.keterangan || '').trim() || null,
                 };
 
                 try {
@@ -338,9 +348,10 @@ export function registerNamaLinenComponent() {
             async executeDelete() {
                 if (!this.deleteTarget) return;
                 this.submitting = true;
+                const targetId = this.deleteTarget.nama_id || this.deleteTarget.nama_linen_id;
 
                 try {
-                    const resp = await api.deleteNamaLinen(this.deleteTarget.nama_linen_id);
+                    const resp = await api.deleteNamaLinen(targetId);
                     if (!resp.ok) {
                         this.showDeleteConfirm = false;
                         this.errorModal = {

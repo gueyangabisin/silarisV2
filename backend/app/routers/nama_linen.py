@@ -24,8 +24,10 @@ def _build_nama_linen_response(db: Session, nl: NamaLinen) -> dict:
     )
     return {
         "nama_id": nl.nama_id,
+        "nama_linen_id": nl.nama_id,
         "kategori_id": nl.kategori_id,
         "nama_linen": nl.nama_linen,
+        "nama": nl.nama_linen,
         "keterangan": nl.keterangan,
         "jumlah_linen": jumlah,
     }
