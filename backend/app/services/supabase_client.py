@@ -519,6 +519,8 @@ class SupabaseClient:
                 mapped_rows.append({
                     "id": r.get("id"),
                     "pengiriman_id": str(r.get("id")),
+                    "kode_pengiriman": r.get("kode_pengiriman") or "",
+                    "verification_code": r.get("verification_code") or "",
                     "kode_verifikasi": r.get("verification_code") or r.get("kode_pengiriman") or "",
                     "rs_id": str(r.get("hospital_id") or ""),
                     "nama_rs": rs_info.get("nama_rs") or "",
@@ -563,18 +565,31 @@ class SupabaseClient:
             rs_info = row.get("rumah_sakit") or {}
             detail_items = row.get("detail_pengiriman_linen") or []
 
+            items = [
+                {
+                    "epc": d.get("epc"),
+                    "nama_linen": d.get("nama_linen") or d.get("nama") or "-",
+                    "kategori": d.get("kategori") or d.get("nama_kategori") or "-",
+                }
+                for d in detail_items
+            ]
+
             return {
-                "kode_verifikasi": row.get("verification_code") or row.get("kode_pengiriman"),
-                "nama_rs": rs_info.get("nama_rs"),
+                "id": str(row.get("id")),
+                "pengiriman_id": str(row.get("id")),
+                "kode_pengiriman": row.get("kode_pengiriman") or "",
+                "verification_code": row.get("verification_code") or "",
+                "kode_verifikasi": row.get("verification_code") or row.get("kode_pengiriman") or "",
+                "nama_rs": rs_info.get("nama_rs") or "",
+                "rs_id": str(row.get("hospital_id") or ""),
+                "status": row.get("status") or "pending",
+                "status_upload": "sukses",
+                "created_at": row.get("created_at"),
                 "timestamp": row.get("created_at"),
-                "daftar_epc": [
-                    {
-                        "epc": d.get("epc"),
-                        "nama_linen": d.get("nama_linen"),
-                        "kategori": d.get("kategori"),
-                    }
-                    for d in detail_items
-                ],
+                "items": items,
+                "daftar_epc": items,
+                "total_linen": len(items),
+                "jumlah_linen": len(items),
             }
         except Exception as e:
             logger.error(f"Failed to fetch pengiriman detail: {e}")

@@ -330,23 +330,7 @@ async def get_histori_detail(
     if sync_service.cloud_online:
         detail = await supabase_client.get_pengiriman_detail(pengiriman_id)
         if detail is not None:
-            nama_rs = None
-            if isinstance(detail.get("rumah_sakit"), dict):
-                nama_rs = detail["rumah_sakit"].get("nama_rs")
-
-            daftar_epc = detail.get("daftar_epc", [])
-            if isinstance(daftar_epc, str):
-                try:
-                    daftar_epc = json.loads(daftar_epc)
-                except (json.JSONDecodeError, TypeError):
-                    daftar_epc = []
-
-            return {
-                "kode_verifikasi": detail.get("kode_verifikasi"),
-                "nama_rs": nama_rs,
-                "timestamp": detail.get("timestamp"),
-                "daftar_epc": daftar_epc,
-            }
+            return detail
 
     # Fallback: try local PengirimanTemp by temp_id
     try:
@@ -364,9 +348,37 @@ async def get_histori_detail(
         RumahSakitLocal.rs_id == record.rs_id
     ).first()
 
+    raw_epc = json.loads(record.daftar_epc) if record.daftar_epc else []
+    items = []
+    for item in raw_epc:
+        if isinstance(item, dict):
+            items.append({
+                "epc": item.get("epc"),
+                "nama_linen": item.get("nama_linen") or item.get("nama") or "-",
+                "kategori": item.get("kategori") or item.get("nama_kategori") or "-",
+            })
+        else:
+            items.append({
+                "epc": str(item),
+                "nama_linen": "-",
+                "kategori": "-",
+            })
+
     return {
+        "id": str(record.temp_id),
+        "pengiriman_id": str(record.temp_id),
+        "temp_id": record.temp_id,
+        "kode_pengiriman": record.kode_verifikasi,
+        "verification_code": record.kode_verifikasi,
         "kode_verifikasi": record.kode_verifikasi,
         "nama_rs": rs.nama_rs if rs else None,
+        "rs_id": record.rs_id,
+        "status": record.status_upload,
+        "status_upload": record.status_upload,
+        "created_at": record.timestamp.isoformat() if record.timestamp else None,
         "timestamp": record.timestamp.isoformat() if record.timestamp else None,
-        "daftar_epc": json.loads(record.daftar_epc) if record.daftar_epc else [],
+        "items": items,
+        "daftar_epc": items,
+        "total_linen": len(items),
+        "jumlah_linen": len(items),
     }

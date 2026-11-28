@@ -89,7 +89,10 @@ export const historiPengirimanPage = {
                     <!-- Data Rows -->
                     <template x-for="item in items" :key="item.pengiriman_id || item.temp_id">
                         <tr class="border-b border-glass-border/50 hover:bg-white/20 transition-colors">
-                            <td class="py-3.5 px-6 font-data-mono font-bold text-primary" x-text="item.pengiriman_id || item.temp_id || '-'"></td>
+                            <td class="py-3.5 px-6">
+                                <span class="font-data-mono font-bold text-primary block" x-text="'#' + (item.pengiriman_id || item.temp_id || '-')"></span>
+                                <span class="font-data-mono text-xs text-on-surface-variant block mt-0.5" x-show="item.kode_pengiriman || item.verification_code" x-text="item.kode_pengiriman || item.verification_code"></span>
+                            </td>
                             <td class="py-3.5 px-6 font-body-md text-on-surface" x-text="formatDate(item.created_at || item.tanggal)"></td>
                             <td class="py-3.5 px-6 font-body-md font-semibold" x-text="item.nama_rs || item.kode_rs || '-'"></td>
                             <td class="py-3.5 px-6 text-center">
@@ -169,9 +172,9 @@ export const historiPengirimanPage = {
             <div class="flex justify-between items-center border-b border-glass-border pb-4">
                 <div>
                     <h2 class="font-headline-md font-bold text-primary text-xl">Detail Transaksi Pengiriman</h2>
-                    <p class="font-body-md text-on-surface-variant" x-text="'ID: ' + (detailData?.pengiriman_id || detailData?.temp_id || '-')"></p>
+                    <p class="font-body-md text-on-surface-variant text-sm mt-0.5" x-text="'ID Transaksi: #' + (detailData?.pengiriman_id || detailData?.temp_id || detailData?.id || '-')"></p>
                 </div>
-                <button @click="showDetailModal = false" class="text-on-surface-variant hover:text-on-surface text-2xl font-bold">&times;</button>
+                <button @click="showDetailModal = false" class="text-on-surface-variant hover:text-on-surface text-2xl font-bold p-1 rounded-lg hover:bg-white/40 transition-colors">&times;</button>
             </div>
 
             <template x-if="loadingDetail">
@@ -184,18 +187,45 @@ export const historiPengirimanPage = {
             <template x-if="!loadingDetail && detailData">
                 <div class="flex flex-col gap-4">
                     <!-- Info Summary Grid -->
-                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-4 bg-white/40 p-4 rounded-xl border border-glass-border">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 bg-white/40 p-4 rounded-xl border border-glass-border">
+                        <div>
+                            <span class="text-label-sm font-semibold text-on-surface-variant block">Kode Pengiriman:</span>
+                            <span class="font-body-md font-bold text-on-surface font-data-mono text-sm" x-text="detailData.kode_pengiriman || detailData.kode_verifikasi || '-'"></span>
+                        </div>
+                        <div>
+                            <span class="text-label-sm font-semibold text-on-surface-variant block">Kode Verifikasi:</span>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold font-data-mono bg-primary/10 text-primary border border-primary/20 tracking-wider"
+                                  x-text="detailData.verification_code || detailData.kode_verifikasi || '-'"></span>
+                        </div>
                         <div>
                             <span class="text-label-sm font-semibold text-on-surface-variant block">Rumah Sakit:</span>
                             <span class="font-body-md font-bold text-on-surface" x-text="detailData.nama_rs || detailData.kode_rs || '-'"></span>
                         </div>
                         <div>
                             <span class="text-label-sm font-semibold text-on-surface-variant block">Tanggal:</span>
-                            <span class="font-body-md font-bold text-on-surface" x-text="formatDate(detailData.created_at || detailData.tanggal)"></span>
+                            <span class="font-body-md font-bold text-on-surface text-sm" x-text="formatDate(detailData.created_at || detailData.timestamp || detailData.tanggal)"></span>
                         </div>
-                        <div>
-                            <span class="text-label-sm font-semibold text-on-surface-variant block">Total Linen:</span>
-                            <span class="font-body-md font-bold text-primary font-data-mono" x-text="(detailData.items?.length || detailData.total_linen || 0) + ' Item'"></span>
+                    </div>
+
+                    <!-- Meta status & total -->
+                    <div class="flex items-center justify-between px-1">
+                        <div class="flex items-center gap-2">
+                            <span class="text-label-sm text-on-surface-variant">Status:</span>
+                            <template x-if="detailData.pengiriman_id || detailData.status_upload === 'sukses' || detailData.status === 'DIKIRIM' || detailData.status_sync === 'synced' || detailData.status === 'Selesai'">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-status-success/10 text-status-success font-bold rounded-full text-xs">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-status-success"></span>
+                                    Tersinkronisasi
+                                </span>
+                            </template>
+                            <template x-if="!detailData.pengiriman_id && detailData.status_upload !== 'sukses' && detailData.status !== 'DIKIRIM' && detailData.status_sync !== 'synced' && detailData.status !== 'Selesai'">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-status-warning/10 text-status-warning font-bold rounded-full text-xs">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-status-warning"></span>
+                                    Pending / Lokal
+                                </span>
+                            </template>
+                        </div>
+                        <div class="text-label-md font-bold text-primary font-data-mono">
+                            Total: <span x-text="(detailData.items?.length || detailData.daftar_epc?.length || detailData.total_linen || 0) + ' Item Linen'"></span>
                         </div>
                     </div>
 
@@ -204,18 +234,27 @@ export const historiPengirimanPage = {
                     <div class="overflow-x-auto rounded-xl border border-glass-border">
                         <table class="w-full text-left border-collapse">
                             <thead>
-                                <tr class="bg-white/60 text-on-surface-variant font-label-md border-b border-glass-border">
-                                    <th class="py-2.5 px-4">Tag EPC</th>
+                                <tr class="bg-white/60 text-on-surface-variant font-label-md border-b border-glass-border text-xs uppercase tracking-wider">
+                                    <th class="py-2.5 px-4 w-12 text-center">#</th>
+                                    <th class="py-2.5 px-4">Tag EPC (RFID)</th>
                                     <th class="py-2.5 px-4">Nama Linen</th>
                                     <th class="py-2.5 px-4">Kategori</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <template x-for="line in (detailData.items || [])" :key="line.epc">
-                                    <tr class="border-b border-glass-border/30 hover:bg-white/20">
-                                        <td class="py-2.5 px-4 font-data-mono font-bold text-primary" x-text="line.epc"></td>
+                                <template x-for="(line, idx) in (detailData.items || detailData.daftar_epc || [])" :key="line.epc || idx">
+                                    <tr class="border-b border-glass-border/30 hover:bg-white/20 transition-colors">
+                                        <td class="py-2.5 px-4 font-body-sm text-on-surface-variant text-center" x-text="idx + 1"></td>
+                                        <td class="py-2.5 px-4 font-data-mono font-bold text-primary text-sm" x-text="line.epc"></td>
                                         <td class="py-2.5 px-4 font-body-md" x-text="line.nama_linen || line.nama || '-'"></td>
                                         <td class="py-2.5 px-4 font-body-md text-on-surface-variant" x-text="line.kategori || line.nama_kategori || '-'"></td>
+                                    </tr>
+                                </template>
+                                <template x-if="!(detailData.items || detailData.daftar_epc || []).length">
+                                    <tr>
+                                        <td colspan="4" class="py-6 text-center text-on-surface-variant text-sm">
+                                            Tidak ada item linen dalam rincian pengiriman ini.
+                                        </td>
                                     </tr>
                                 </template>
                             </tbody>
@@ -297,15 +336,15 @@ export function registerHistoriPengirimanComponent() {
             },
 
             async openDetailModal(item) {
-                const targetId = item.pengiriman_id || item.temp_id;
-                this.detailData = item;
+                const targetId = item.pengiriman_id || item.id || item.temp_id || item.kode_verifikasi;
+                this.detailData = { ...item };
                 this.showDetailModal = true;
                 this.loadingDetail = true;
 
                 try {
                     const resp = await api.getDetailPengiriman(targetId);
                     if (resp.ok && resp.data) {
-                        this.detailData = resp.data;
+                        this.detailData = { ...this.detailData, ...resp.data };
                     }
                 } catch (e) {
                     console.error('Error fetching detail pengiriman:', e);
