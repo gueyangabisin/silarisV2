@@ -7,13 +7,14 @@ local SQLite cache. Password is hashed before storage and NEVER returned.
 
 import uuid
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from typing import List
 import bcrypt
 import httpx
 
 from app.database.session import get_db
-from app.database.models import RumahSakitLocal
+from app.database.models import RumahSakitLocal, PengirimanTemp
 from app.schemas.rumah_sakit import RumahSakitCreate, RumahSakitUpdate, RumahSakitResponse
 from app.services.supabase_client import supabase_client
 from app.services.sync_service import sync_service
@@ -208,23 +209,50 @@ async def update_rumah_sakit(
 
 @router.delete("/{rs_id}")
 async def delete_rumah_sakit(rs_id: str, db: Session = Depends(get_db)):
-    """Delete a rumah sakit. 409 if it has related pengiriman records."""
+    """Delete a rumah sakit. 409 if it has related pengiriman, linen, or pending local shipments."""
     if not sync_service.cloud_online:
         raise HTTPException(
             status_code=503,
             detail="Cloud database tidak dapat dijangkau. Silakan coba lagi nanti.",
         )
 
-    # Check for related pengiriman in cloud
-    has_pengiriman = await supabase_client.check_rs_has_pengiriman(rs_id)
+    # 1. Resolve target rs_id (in case kode_rs is passed instead of numeric id)
+    target_rs_id = rs_id
+    local_rs = db.query(RumahSakitLocal).filter(
+        (RumahSakitLocal.rs_id == rs_id) | (RumahSakitLocal.kode_rs == rs_id)
+    ).first()
+    if not target_rs_id.isdigit() and local_rs and local_rs.rs_id and local_rs.rs_id.isdigit():
+        target_rs_id = local_rs.rs_id
+
+    # 2. Check for related pengiriman in cloud
+    has_pengiriman = await supabase_client.check_rs_has_pengiriman(target_rs_id)
     if has_pengiriman:
         raise HTTPException(
             status_code=409,
-            detail="Rumah Sakit ini masih memiliki riwayat pengiriman terkait.",
+            detail="Rumah Sakit tidak dapat dihapus karena masih memiliki riwayat pengiriman terkait.",
+        )
+
+    # 3. Check for related linen records in cloud
+    has_linen = await supabase_client.check_rs_has_linen(target_rs_id)
+    if has_linen:
+        raise HTTPException(
+            status_code=409,
+            detail="Rumah Sakit tidak dapat dihapus karena masih memiliki data linen terdaftar.",
+        )
+
+    # 4. Check for local pending shipments
+    query_conds = [PengirimanTemp.rs_id == target_rs_id]
+    if local_rs and local_rs.kode_rs:
+        query_conds.append(PengirimanTemp.rs_id == local_rs.kode_rs)
+    has_local_pengiriman = db.query(PengirimanTemp).filter(or_(*query_conds)).first()
+    if has_local_pengiriman:
+        raise HTTPException(
+            status_code=409,
+            detail="Rumah Sakit tidak dapat dihapus karena masih memiliki antrean pengiriman lokal yang belum tersinkronisasi.",
         )
 
     try:
-        await supabase_client.delete_rumah_sakit(rs_id)
+        await supabase_client.delete_rumah_sakit(target_rs_id)
     except (httpx.TimeoutException, httpx.ConnectError, httpx.RequestError) as e:
         raise HTTPException(
             status_code=503,
@@ -234,8 +262,12 @@ async def delete_rumah_sakit(rs_id: str, db: Session = Depends(get_db)):
         error_msg = "Gagal menghapus data dari cloud."
         try:
             body = e.response.json()
-            if isinstance(body, dict) and "message" in body:
-                error_msg = body["message"]
+            if isinstance(body, dict):
+                raw_msg = body.get("message", "")
+                if "violates foreign key constraint" in raw_msg.lower():
+                    error_msg = "Rumah Sakit tidak dapat dihapus karena masih terhubung dengan data lain di sistem."
+                elif raw_msg:
+                    error_msg = raw_msg
         except Exception:
             pass
         raise HTTPException(
@@ -244,11 +276,15 @@ async def delete_rumah_sakit(rs_id: str, db: Session = Depends(get_db)):
         )
 
     # Remove from local cache
-    local_rs = db.query(RumahSakitLocal).filter(
-        RumahSakitLocal.rs_id == rs_id
-    ).first()
     if local_rs:
         db.delete(local_rs)
         db.commit()
+    else:
+        rem = db.query(RumahSakitLocal).filter(
+            (RumahSakitLocal.rs_id == target_rs_id) | (RumahSakitLocal.kode_rs == rs_id)
+        ).first()
+        if rem:
+            db.delete(rem)
+            db.commit()
 
     return {"detail": "Rumah Sakit berhasil dihapus."}

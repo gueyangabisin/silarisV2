@@ -5,6 +5,7 @@ Provides direct access to Supabase PostgREST endpoints and Supabase Auth Admin A
 with explicit timeout control and automatic schema mapping for Silaris multi-hospital cloud.
 """
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -40,9 +41,21 @@ class SupabaseClient:
             timeout=float(settings.HTTPX_TIMEOUT_ADMIN_SECONDS)
         )
         self._client: Optional[httpx.AsyncClient] = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
 
     async def _get_client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+
+        if (
+            self._client is None
+            or self._client.is_closed
+            or self._loop is not loop
+            or (self._loop is not None and self._loop.is_closed())
+        ):
+            self._loop = loop
             self._client = httpx.AsyncClient(
                 base_url=self._base_url,
                 headers=self._headers,
@@ -403,14 +416,75 @@ class SupabaseClient:
             raise
 
     async def delete_rumah_sakit(self, rs_id: str) -> bool:
-        """Delete a rumah_sakit row from Supabase."""
+        """
+        Delete a rumah_sakit row and its auto-provisioned configuration (contracts, memberships, and auth users).
+        """
         try:
             client = await self._get_client()
+
+            # 1. Collect user IDs from hospital_memberships before deleting them
+            user_ids: List[str] = []
+            try:
+                mem_resp = await client.get(
+                    "/hospital_memberships",
+                    params={"select": "id,user_id", "hospital_id": f"eq.{rs_id}"},
+                )
+                if mem_resp.is_success:
+                    for m in mem_resp.json():
+                        uid = m.get("user_id")
+                        if uid and uid not in user_ids:
+                            user_ids.append(uid)
+            except Exception as me:
+                logger.warning(f"Could not fetch hospital_memberships for RS {rs_id}: {me}")
+
+            # 2. Delete auto-created contract(s) from supplier_hospital_contracts
+            try:
+                c_resp = await client.delete(
+                    "/supplier_hospital_contracts",
+                    params={"hospital_id": f"eq.{rs_id}"},
+                )
+                if c_resp.is_success:
+                    logger.info(f"Deleted contracts for RS {rs_id}")
+                else:
+                    logger.warning(f"Failed deleting contracts for RS {rs_id}: {c_resp.status_code} {c_resp.text}")
+            except Exception as ce:
+                logger.warning(f"Exception deleting contracts for RS {rs_id}: {ce}")
+
+            # 3. Delete memberships from hospital_memberships
+            try:
+                m_del_resp = await client.delete(
+                    "/hospital_memberships",
+                    params={"hospital_id": f"eq.{rs_id}"},
+                )
+                if m_del_resp.is_success:
+                    logger.info(f"Deleted memberships for RS {rs_id}")
+                else:
+                    logger.warning(f"Failed deleting memberships for RS {rs_id}: {m_del_resp.status_code} {m_del_resp.text}")
+            except Exception as me:
+                logger.warning(f"Exception deleting memberships for RS {rs_id}: {me}")
+
+            # 4. Clean up orphan Auth user(s) if they have no other memberships
+            for uid in user_ids:
+                try:
+                    other_mems = await client.get(
+                        "/hospital_memberships",
+                        params={"select": "id", "user_id": f"eq.{uid}"},
+                    )
+                    has_other = len(other_mems.json()) > 0 if other_mems.is_success else False
+                    if not has_other:
+                        auth_del = await client.delete(f"{self._auth_admin_url}/{uid}")
+                        if auth_del.is_success:
+                            logger.info(f"Deleted orphan auth user {uid} for RS {rs_id}")
+                except Exception as ue:
+                    logger.warning(f"Could not delete auth user {uid}: {ue}")
+
+            # 5. Delete the rumah_sakit row
             resp = await client.delete(
                 "/rumah_sakit",
                 params={"id": f"eq.{rs_id}"},
             )
             resp.raise_for_status()
+            logger.info(f"Successfully deleted rumah_sakit ID {rs_id} from Supabase")
             return True
         except httpx.HTTPStatusError as e:
             logger.error(f"Supabase delete rumah_sakit error {e.response.status_code}: {e.response.text}")
@@ -611,6 +685,24 @@ class SupabaseClient:
             return len(resp.json()) > 0
         except Exception as e:
             logger.warning(f"Failed to check pengiriman for RS {rs_id}: {e}")
+            return False
+
+    async def check_rs_has_linen(self, rs_id: str) -> bool:
+        """Check if a rumah_sakit has related linen records in linen_master."""
+        try:
+            client = await self._get_client()
+            resp = await client.get(
+                "/linen_master",
+                params={
+                    "select": "id",
+                    "hospital_id": f"eq.{rs_id}",
+                    "limit": "1",
+                },
+            )
+            resp.raise_for_status()
+            return len(resp.json()) > 0
+        except Exception as e:
+            logger.warning(f"Failed to check linen for RS {rs_id}: {e}")
             return False
 
 
